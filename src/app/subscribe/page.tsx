@@ -79,10 +79,9 @@ function SubscribeContent() {
     Array<{
       fullName: string;
       grade: string;
-      section: string;
       gender: "ذكر" | "أنثى";
     }>
-  >([{ fullName: "", grade: SCHOOL_GRADES[0], section: "أ", gender: "ذكر" }]);
+  >([{ fullName: "", grade: SCHOOL_GRADES[0], gender: "ذكر" }]);
 
   // Step 3
   const [neighborhood, setNeighborhood] = useState(NAJRAN_NEIGHBORHOODS[0]);
@@ -184,7 +183,7 @@ function SubscribeContent() {
     if (students.length >= 5) return;
     setStudents((prev) => [
       ...prev,
-      { fullName: "", grade: "الأول الابتدائي", section: "أ", gender: "ذكر" },
+      { fullName: "", grade: "الأول الابتدائي", gender: "ذكر" },
     ]);
   };
 
@@ -573,7 +572,7 @@ function SubscribeContent() {
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
                           <label className="block text-xs font-medium text-slate-700">
                             الصف الدراسي
@@ -596,26 +595,6 @@ function SubscribeContent() {
                               </option>
                             ))}
                           </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700">
-                            الشعبة / الفصل
-                          </label>
-                          <input
-                            type="text"
-                            value={stu.section}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setStudents((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, section: val } : item
-                                )
-                              );
-                            }}
-                            placeholder="أ / ب / ج"
-                            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
-                          />
                         </div>
 
                         <div>
