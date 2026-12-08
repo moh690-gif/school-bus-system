@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarClock,
   Check,
   ChevronLeft,
   Edit3,
@@ -13,23 +14,32 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  MessageCircle,
   Plus,
   Search,
   Tag,
   Trash2,
   Undo2,
+  UserPlus,
   X,
 } from "lucide-react";
 import { useSchoolBus } from "@/context/SchoolBusContext";
 import {
   AdminRole,
+  BillingCycle,
   PackageTier,
   PaymentMethod,
   Subscription,
   TripDirection,
 } from "@/types/transport";
-import { sanitizeText } from "@/lib/security";
-import { getRiyadhDateISO } from "@/lib/dateTime";
+import { NAJRAN_NEIGHBORHOODS, SCHOOL_GRADES } from "@/data/seedData";
+import {
+  isValidSaudiPhone,
+  normalizeSaudiPhone,
+  sanitizePhoneInput,
+  sanitizeText,
+} from "@/lib/security";
+import { getNext27thRiyadhISO, getRiyadhDateISO } from "@/lib/dateTime";
 import { matchesSearchTokens, normalizeArabicText } from "@/lib/textSearch";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PortalLoginModal } from "@/components/PortalLoginModal";
@@ -73,6 +83,18 @@ const SmartStudentImporter = dynamic(
   }
 );
 
+const LeafletMapPicker = dynamic(
+  () => import("@/components/LeafletMapPicker"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-64 items-center justify-center rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs text-slate-500">
+        جاري تحميل الخريطة...
+      </div>
+    ),
+  }
+);
+
 type ManagerSection =
   | "overview"
   | "requests"
@@ -109,6 +131,28 @@ const ACCOUNTANT_SUBTABS: Array<{ id: FinanceSubTab; label: string }> = [
 
 const PAGE_SIZE = 8;
 
+function buildMissingFieldsWhatsAppUrl(sub: Subscription): string {
+  const cleanPhone = sub.primaryPhone.replace(/\D/g, "");
+  const intlPhone = cleanPhone.startsWith("05")
+    ? `966${cleanPhone.slice(1)}`
+    : cleanPhone;
+  const missingList =
+    sub.missingFields && sub.missingFields.length > 0
+      ? sub.missingFields.map((m) => `• ${m}`).join("\n")
+      : "• استكمال بيانات الطالب والعنوان وصورة باب المنزل";
+  const studentsList = sub.students.map((s) => s.fullName).join("، ");
+
+  const text = `السلام عليكم ورحمة الله وبركاته
+الأخ الكريم / ${sub.parentName}
+بخصوص تسجيل أبنائكم (${studentsList}) في منظومة النقل المدرسي لمدارس الإبداع في التطوير (CDS)، نرجو منكم تزويدنا باستكمال النواقص التالية لاعتماد الاشتراك نهائياً:
+
+${missingList}
+
+شاكرين تعاونكم وحرصكم على سلامة أبنائكم.`;
+
+  return `https://wa.me/${intlPhone}?text=${encodeURIComponent(text)}`;
+}
+
 function AdminDashboardInner() {
   const {
     isHydrated,
@@ -128,6 +172,7 @@ function AdminDashboardInner() {
     deletePromoCode,
     locationRequests,
     installmentRequests,
+    addManualAdminSubscription,
     approveSubscription,
     rejectSubscription,
     restoreSubscription,
@@ -232,6 +277,25 @@ function AdminDashboardInner() {
   const [cashDates, setCashDates] = useState<Record<string, string>>({});
   const [cashNotes, setCashNotes] = useState<Record<string, string>>({});
 
+  // Manual Subscription Modal State
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [manParentName, setManParentName] = useState("");
+  const [manPrimaryPhone, setManPrimaryPhone] = useState("");
+  const [manEmergencyPhone, setManEmergencyPhone] = useState("");
+  const [manNeighborhood, setManNeighborhood] = useState(NAJRAN_NEIGHBORHOODS[0]);
+  const [manLat, setManLat] = useState(17.532962);
+  const [manLng, setManLng] = useState(44.213658);
+  const [manPackageId, setManPackageId] = useState(packages[0]?.id ?? "");
+  const [manBillingCycle, setManBillingCycle] = useState<BillingCycle>("term");
+  const [manPaymentMethod, setManPaymentMethod] =
+    useState<PaymentMethod>("cash_48h");
+  const [manPaidAmount, setManPaidAmount] = useState("0");
+  const [manBusId, setManBusId] = useState(buses[0]?.id ?? "");
+  const [manStudents, setManStudents] = useState<
+    Array<{ fullName: string; grade: string; gender: "ذكر" | "أنثى" }>
+  >([{ fullName: "", grade: SCHOOL_GRADES[0], gender: "ذكر" }]);
+  const [manFormError, setManFormError] = useState("");
+
   // Package editor state
   const [editingPkg, setEditingPkg] = useState<PackageTier | null>(null);
   const [pkgFormOpen, setPkgFormOpen] = useState(false);
@@ -289,7 +353,9 @@ function AdminDashboardInner() {
           const bus = st.busId ? busById.get(st.busId) : undefined;
           if (!bus) return false;
           const busDigits = normalizeArabicText(bus.busNumber).match(/\d+/g);
-          return busDigits ? busDigits.some((d) => String(Number(d)) === wantedNum) : false;
+          return busDigits
+            ? busDigits.some((d) => String(Number(d)) === wantedNum)
+            : false;
         });
       }
       const studentFields = sub.students.flatMap((st) => {
@@ -337,6 +403,10 @@ function AdminDashboardInner() {
       0
     );
 
+    const overdueOrRemainingSubs = approvedSubs.filter(
+      (s) => Math.max(0, s.totalAmount - s.paidAmount) > 0
+    );
+
     const pendingLocations = locationRequests.filter(
       (r) => r.status === "pending"
     );
@@ -356,6 +426,7 @@ function AdminDashboardInner() {
       pendingSubs,
       rejectedSubs,
       nonRejectedSubs,
+      overdueOrRemainingSubs,
       filteredAllMatches: subscriptions.filter(matchesSub),
       filteredPending: pendingSubs.filter(matchesSub),
       filteredApproved: approvedSubs.filter(matchesSub),
@@ -373,6 +444,63 @@ function AdminDashboardInner() {
   }, [subscriptions, buses, locationRequests, installmentRequests, q]);
 
   const todayISO = useMemo(() => getRiyadhDateISO(), []);
+  const next27thISO = useMemo(() => getNext27thRiyadhISO(), []);
+  const is27thToday = todayISO.endsWith("-27");
+
+  const openManualModal = () => {
+    setManFormError("");
+    setManParentName("");
+    setManPrimaryPhone("");
+    setManEmergencyPhone("");
+    setManNeighborhood(NAJRAN_NEIGHBORHOODS[0]);
+    setManLat(17.532962);
+    setManLng(44.213658);
+    setManPackageId(packages[0]?.id ?? "");
+    setManBillingCycle("term");
+    setManPaymentMethod("cash_48h");
+    setManPaidAmount("0");
+    setManBusId(buses[0]?.id ?? "");
+    setManStudents([{ fullName: "", grade: SCHOOL_GRADES[0], gender: "ذكر" }]);
+    setManualModalOpen(true);
+  };
+
+  const handleSaveManualSubscription = (e: React.FormEvent) => {
+    e.preventDefault();
+    setManFormError("");
+    if (!sanitizeText(manParentName, 120)) {
+      setManFormError("يرجى كتابة اسم ولي الأمر.");
+      return;
+    }
+    if (!isValidSaudiPhone(manPrimaryPhone)) {
+      setManFormError("يرجى إدخال رقم جوال سعودي صحيح (05XXXXXXXX).");
+      return;
+    }
+    if (manStudents.some((s) => !sanitizeText(s.fullName, 120))) {
+      setManFormError("يرجى كتابة اسم كل طالب.");
+      return;
+    }
+
+    const created = addManualAdminSubscription({
+      parentName: sanitizeText(manParentName, 120),
+      primaryPhone: normalizeSaudiPhone(manPrimaryPhone),
+      emergencyPhone: manEmergencyPhone.trim()
+        ? normalizeSaudiPhone(manEmergencyPhone)
+        : "",
+      neighborhood: manNeighborhood,
+      lat: manLat,
+      lng: manLng,
+      packageId: manPackageId || packages[0]?.id || "pkg-north-round",
+      billingCycle: manBillingCycle,
+      paymentMethod: manPaymentMethod,
+      paidAmount: Number(manPaidAmount) || 0,
+      busId: manBusId || buses[0]?.id,
+      students: manStudents,
+    });
+
+    setManualModalOpen(false);
+    setRequestsSubTab("approved");
+    setWaModalSub(created);
+  };
 
   const openCreatePackage = () => {
     setEditingPkg(null);
@@ -661,7 +789,11 @@ function AdminDashboardInner() {
                     {active && (
                       <motion.span
                         layoutId="admin-role-pill"
-                        transition={{ type: "spring", stiffness: 360, damping: 32 }}
+                        transition={{
+                          type: "spring",
+                          stiffness: 360,
+                          damping: 32,
+                        }}
                         className="absolute inset-0 rounded-full bg-[#1B5DA6]"
                       />
                     )}
@@ -670,6 +802,17 @@ function AdminDashboardInner() {
                 );
               })}
             </div>
+          )}
+
+          {effectiveRole === "general_manager" && (
+            <button
+              type="button"
+              onClick={openManualModal}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-4 py-2 text-xs font-bold text-white hover:bg-[#D14B1A]"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>تسجيل اشتراك يدوي</span>
+            </button>
           )}
 
           <button
@@ -704,6 +847,30 @@ function AdminDashboardInner() {
           </button>
         </div>
       </div>
+
+      {/* 27th Reminder Banner if today is the 27th */}
+      {is27thToday && metrics.overdueOrRemainingSubs.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E85D2A]/40 bg-[#FFF3EE] px-5 py-3.5">
+          <div className="flex items-center gap-2.5 text-xs font-bold text-[#111827]">
+            <CalendarClock className="h-4 w-4 shrink-0 text-[#E85D2A]" />
+            <span>
+              اليوم هو 27 من الشهر (موعد سداد الأقساط) — يوجد (
+              {metrics.overdueOrRemainingSubs.length}) مشترك عليهم رصيد متبقٍ وتم إرسال التذكير لهم.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection("finance");
+              setFinanceSubTab("overdue_ledger");
+              setMobileScreen("detail");
+            }}
+            className="rounded-full bg-[#E85D2A] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#D14B1A]"
+          >
+            فتح قائمة التذكير والواتساب
+          </button>
+        </div>
+      )}
 
       {/* Global Fast Search Bar */}
       <div className="space-y-3">
@@ -799,7 +966,8 @@ function AdminDashboardInner() {
                           </span>
                         </div>
                         <p className="text-slate-600">
-                          الأبناء: {sub.students.map((st) => st.fullName).join("، ")}
+                          الأبناء:{" "}
+                          {sub.students.map((st) => st.fullName).join("، ")}
                         </p>
                         <p className="text-[11px] text-slate-500 tabular-nums">
                           {sub.neighborhood} • جوال: {sub.primaryPhone}
@@ -1058,43 +1226,54 @@ function AdminDashboardInner() {
           {activeSection === "requests" &&
             effectiveRole === "general_manager" && (
               <div className="space-y-4">
-                <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
-                  {(
-                    [
-                      {
-                        id: "pending",
-                        label: `قيد الاعتماد (${metrics.filteredPending.length})`,
-                      },
-                      {
-                        id: "approved",
-                        label: `المشتركين المقبولين (${metrics.filteredApproved.length})`,
-                      },
-                      {
-                        id: "rejected",
-                        label: `المرفوضة (${metrics.filteredRejected.length})`,
-                      },
-                      {
-                        id: "importer",
-                        label: "استيراد Excel / CSV الذكي",
-                      },
-                    ] as Array<{ id: RequestsSubTab; label: string }>
-                  ).map((st) => {
-                    const active = requestsSubTab === st.id;
-                    return (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => setRequestsSubTab(st.id)}
-                        className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
-                          active
-                            ? "bg-[#1B5DA6] text-white"
-                            : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    );
-                  })}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        {
+                          id: "pending",
+                          label: `قيد الاعتماد (${metrics.filteredPending.length})`,
+                        },
+                        {
+                          id: "approved",
+                          label: `المشتركين المقبولين (${metrics.filteredApproved.length})`,
+                        },
+                        {
+                          id: "rejected",
+                          label: `المرفوضة (${metrics.filteredRejected.length})`,
+                        },
+                        {
+                          id: "importer",
+                          label: "استيراد Excel / CSV الذكي",
+                        },
+                      ] as Array<{ id: RequestsSubTab; label: string }>
+                    ).map((st) => {
+                      const active = requestsSubTab === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setRequestsSubTab(st.id)}
+                          className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
+                            active
+                              ? "bg-[#1B5DA6] text-white"
+                              : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={openManualModal}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-4 py-2 text-xs font-bold text-white hover:bg-[#D14B1A]"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>تسجيل اشتراك يدوي</span>
+                  </button>
                 </div>
 
                 {requestsSubTab === "importer" && (
@@ -1109,7 +1288,12 @@ function AdminDashboardInner() {
                       </div>
                     ) : (
                       pagedPending.map((sub) => {
-                        const pkg = packages.find((p) => p.id === sub.packageId);
+                        const pkg = packages.find(
+                          (p) => p.id === sub.packageId
+                        );
+                        const hasMissing =
+                          Array.isArray(sub.missingFields) &&
+                          sub.missingFields.length > 0;
                         return (
                           <div
                             key={sub.id}
@@ -1124,6 +1308,11 @@ function AdminDashboardInner() {
                                   <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#E85D2A]">
                                     بانتظار الاعتماد
                                   </span>
+                                  {hasMissing && (
+                                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                                      ينقصه: {sub.missingFields!.join("، ")}
+                                    </span>
+                                  )}
                                   {sub.promoCode && (
                                     <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
                                       كوبون: {sub.promoCode} (-
@@ -1140,6 +1329,22 @@ function AdminDashboardInner() {
                                     ? ` • طوارئ: ${sub.emergencyPhone}`
                                     : ""}
                                 </p>
+                                {typeof sub.declaredTransferAmount ===
+                                  "number" && (
+                                  <p className="mt-1 text-xs font-bold text-[#1B5DA6] tabular-nums">
+                                    المبلغ المحوّل المصرّح به:{" "}
+                                    {sub.declaredTransferAmount.toLocaleString(
+                                      "en-US"
+                                    )}{" "}
+                                    ر.س • المتبقي المتوقع:{" "}
+                                    {Math.max(
+                                      0,
+                                      sub.totalAmount -
+                                        sub.declaredTransferAmount
+                                    ).toLocaleString("en-US")}{" "}
+                                    ر.س
+                                  </p>
+                                )}
                               </div>
 
                               <div className="text-left">
@@ -1234,6 +1439,18 @@ function AdminDashboardInner() {
                                     <span>إيصال التحويل</span>
                                   </button>
                                 )}
+
+                                {hasMissing && (
+                                  <a
+                                    href={buildMissingFieldsWhatsAppUrl(sub)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                    <span>واتساب لاستكمال النواقص</span>
+                                  </a>
+                                )}
                               </div>
 
                               <div className="flex flex-wrap items-center gap-2">
@@ -1293,7 +1510,13 @@ function AdminDashboardInner() {
                       </div>
                     ) : (
                       pagedApproved.map((sub) => {
-                        const pkg = packages.find((p) => p.id === sub.packageId);
+                        const pkg = packages.find(
+                          (p) => p.id === sub.packageId
+                        );
+                        const rem = Math.max(
+                          0,
+                          sub.totalAmount - sub.paidAmount
+                        );
                         return (
                           <div
                             key={sub.id}
@@ -1318,14 +1541,21 @@ function AdminDashboardInner() {
                                   {sub.parentName}
                                 </h3>
                                 <p className="text-xs text-slate-600 tabular-nums">
-                                  {sub.neighborhood} • اسم المستخدم: {sub.username} •
-                                  رمز: {sub.password}
+                                  {sub.neighborhood} • اسم المستخدم:{" "}
+                                  {sub.username} • رمز: {sub.password}
                                 </p>
                               </div>
                               <div className="text-left">
-                                <p className="text-xs text-slate-500">{pkg?.name}</p>
+                                <p className="text-xs text-slate-500">
+                                  {pkg?.name}
+                                </p>
                                 <p className="text-base font-bold text-[#1B5DA6] tabular-nums">
+                                  مدفوع:{" "}
+                                  {sub.paidAmount.toLocaleString("en-US")} /{" "}
                                   {sub.totalAmount.toLocaleString("en-US")} ر.س
+                                </p>
+                                <p className="text-[11px] font-semibold text-[#E85D2A] tabular-nums">
+                                  المتبقي: {rem.toLocaleString("en-US")} ر.س
                                 </p>
                               </div>
                             </div>
@@ -1347,7 +1577,11 @@ function AdminDashboardInner() {
                                   <select
                                     value={stu.busId || ""}
                                     onChange={(e) =>
-                                      assignStudentBus(sub.id, stu.id, e.target.value)
+                                      assignStudentBus(
+                                        sub.id,
+                                        stu.id,
+                                        e.target.value
+                                      )
                                     }
                                     className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A192F]"
                                   >
@@ -1419,7 +1653,8 @@ function AdminDashboardInner() {
                               {sub.parentName}
                             </h3>
                             <p className="text-xs text-slate-600 tabular-nums">
-                              {sub.neighborhood} • جوال: {sub.primaryPhone} • الطلاب:{" "}
+                              {sub.neighborhood} • جوال: {sub.primaryPhone} •
+                              الطلاب:{" "}
                               {sub.students.map((s) => s.fullName).join("، ")}
                             </p>
                             {sub.rejectionReason && (
@@ -1534,16 +1769,20 @@ function AdminDashboardInner() {
                               )}
                             </div>
                             <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                              السائق: {bus.driverName} ({bus.driverPhone}) • النطاق:{" "}
-                              {bus.routeZone}
+                              السائق: {bus.driverName} ({bus.driverPhone}) •
+                              النطاق: {bus.routeZone}
                             </p>
                           </div>
 
                           <div className="sm:w-56">
                             <div className="flex items-center justify-between text-xs font-bold tabular-nums">
-                              <span className="text-[#0A192F]">السعة المشغولة</span>
+                              <span className="text-[#0A192F]">
+                                السعة المشغولة
+                              </span>
                               <span
-                                className={isFull ? "text-red-700" : "text-[#0A192F]"}
+                                className={
+                                  isFull ? "text-red-700" : "text-[#0A192F]"
+                                }
                               >
                                 {totalOnBus}/{bus.maxCapacity}
                               </span>
@@ -1577,7 +1816,11 @@ function AdminDashboardInner() {
                                 <select
                                   value={st.busId || ""}
                                   onChange={(e) =>
-                                    assignStudentBus(sub.id, st.id, e.target.value)
+                                    assignStudentBus(
+                                      sub.id,
+                                      st.id,
+                                      e.target.value
+                                    )
                                   }
                                   className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#0A192F]"
                                 >
@@ -1723,7 +1966,7 @@ function AdminDashboardInner() {
                     </div>
                     <div className="p-6">
                       <p className="text-xs text-slate-500">
-                        المبالغ المتبقية والمؤجلة
+                        المبالغ المتبقية (موعد السداد يوم 27)
                       </p>
                       <p className="mt-2 text-2xl font-bold text-[#E85D2A] tabular-nums">
                         {metrics.totalRemaining.toLocaleString("en-US")} ر.س
@@ -1774,7 +2017,8 @@ function AdminDashboardInner() {
                                       الإجمالي
                                     </p>
                                     <p className="mt-0.5 text-xs font-bold text-[#0A192F] tabular-nums whitespace-nowrap">
-                                      {sub.totalAmount.toLocaleString("en-US")} ر.س
+                                      {sub.totalAmount.toLocaleString("en-US")}{" "}
+                                      ر.س
                                     </p>
                                   </div>
                                   <div className="px-2 py-2">
@@ -1782,7 +2026,8 @@ function AdminDashboardInner() {
                                       المدفوع
                                     </p>
                                     <p className="mt-0.5 text-xs font-bold text-[#1B5DA6] tabular-nums whitespace-nowrap">
-                                      {sub.paidAmount.toLocaleString("en-US")} ر.س
+                                      {sub.paidAmount.toLocaleString("en-US")}{" "}
+                                      ر.س
                                     </p>
                                   </div>
                                   <div className="px-2 py-2">
@@ -1820,7 +2065,7 @@ function AdminDashboardInner() {
                                   المتبقي
                                 </th>
                                 <th className="py-3 font-semibold whitespace-nowrap">
-                                  موعد الاستحقاق
+                                  موعد الاستحقاق (27)
                                 </th>
                               </tr>
                             </thead>
@@ -1839,10 +2084,12 @@ function AdminDashboardInner() {
                                       {sub.parentName}
                                     </td>
                                     <td className="py-3 tabular-nums whitespace-nowrap">
-                                      {sub.totalAmount.toLocaleString("en-US")} ر.س
+                                      {sub.totalAmount.toLocaleString("en-US")}{" "}
+                                      ر.س
                                     </td>
                                     <td className="py-3 font-semibold text-[#1B5DA6] tabular-nums whitespace-nowrap">
-                                      {sub.paidAmount.toLocaleString("en-US")} ر.س
+                                      {sub.paidAmount.toLocaleString("en-US")}{" "}
+                                      ر.س
                                     </td>
                                     <td className="py-3 font-semibold text-[#E85D2A] tabular-nums whitespace-nowrap">
                                       {rem.toLocaleString("en-US")} ر.س
@@ -1985,67 +2232,82 @@ function AdminDashboardInner() {
                   ) : (
                     metrics.filteredNonRejected
                       .filter((s) => s.paymentMethod === "bank_transfer")
-                      .map((sub) => (
-                        <div
-                          key={sub.id}
-                          className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
-                        >
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-slate-500 tabular-nums">
-                                {sub.referenceCode}
-                              </span>
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                  sub.receiptVerified
-                                    ? "bg-emerald-50 text-emerald-700"
-                                    : "bg-[#FFF3EE] text-[#E85D2A]"
-                                }`}
-                              >
-                                {sub.receiptVerified
-                                  ? "حوالة مؤكدة"
-                                  : "بانتظار المطابقة البنكية"}
-                              </span>
+                      .map((sub) => {
+                        const effectiveTransferAmt =
+                          typeof sub.declaredTransferAmount === "number" &&
+                          sub.declaredTransferAmount > 0
+                            ? sub.declaredTransferAmount
+                            : sub.totalAmount;
+                        const remAfter = Math.max(
+                          0,
+                          sub.totalAmount -
+                            (sub.paidAmount > 0
+                              ? sub.paidAmount
+                              : effectiveTransferAmt)
+                        );
+                        return (
+                          <div
+                            key={sub.id}
+                            className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                          >
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                  {sub.referenceCode}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                    sub.receiptVerified
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : "bg-[#FFF3EE] text-[#E85D2A]"
+                                  }`}
+                                >
+                                  {sub.receiptVerified
+                                    ? "حوالة مؤكدة"
+                                    : "بانتظار المطابقة البنكية"}
+                                </span>
+                              </div>
+                              <h3 className="mt-1 text-base font-bold text-[#0A192F]">
+                                {sub.parentName}
+                              </h3>
+                              <p className="mt-1 text-xs text-slate-600 tabular-nums">
+                                المحوّل: {effectiveTransferAmt.toLocaleString("en-US")}{" "}
+                                ر.س • الإجمالي:{" "}
+                                {sub.totalAmount.toLocaleString("en-US")} ر.س •
+                                المتبقي: {remAfter.toLocaleString("en-US")} ر.س
+                              </p>
                             </div>
-                            <h3 className="mt-1 text-base font-bold text-[#0A192F]">
-                              {sub.parentName}
-                            </h3>
-                            <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                              المبلغ المطلوب:{" "}
-                              {sub.totalAmount.toLocaleString("en-US")} ر.س •
-                              المدفوع: {sub.paidAmount.toLocaleString("en-US")} ر.س
-                            </p>
-                          </div>
 
-                          <div className="flex flex-wrap items-center gap-2">
-                            {sub.receiptImageUrl && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewImage({
-                                    title: `إيصال ${sub.parentName}`,
-                                    url: sub.receiptImageUrl!,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                                <span>عرض الإيصال</span>
-                              </button>
-                            )}
+                            <div className="flex flex-wrap items-center gap-2">
+                              {sub.receiptImageUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewImage({
+                                      title: `إيصال ${sub.parentName}`,
+                                      url: sub.receiptImageUrl!,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
+                                >
+                                  <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                                  <span>عرض الإيصال</span>
+                                </button>
+                              )}
 
-                            {!sub.receiptVerified && (
-                              <button
-                                type="button"
-                                onClick={() => verifyReceiptOnly(sub.id, true)}
-                                className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
-                              >
-                                مطابقة واعتماد التحويل
-                              </button>
-                            )}
+                              {!sub.receiptVerified && (
+                                <button
+                                  type="button"
+                                  onClick={() => verifyReceiptOnly(sub.id, true)}
+                                  className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                                >
+                                  مطابقة واعتماد ({effectiveTransferAmt} ر.س)
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))
+                        );
+                      })
                   )}
                 </div>
               )}
@@ -2099,7 +2361,8 @@ function AdminDashboardInner() {
                               min={1}
                               max={sub.remainingAmount}
                               value={
-                                cashAmounts[sub.id] ?? String(sub.remainingAmount)
+                                cashAmounts[sub.id] ??
+                                String(sub.remainingAmount)
                               }
                               onChange={(e) =>
                                 setCashAmounts((prev) => ({
@@ -2180,10 +2443,16 @@ function AdminDashboardInner() {
 
               {financeSubTab === "overdue_ledger" && (
                 <div className="space-y-4">
-                  <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
-                    <h2 className="text-base font-bold text-[#0A192F]">
-                      كشف المتأخرين وحالات السداد المؤجل لنهاية الشهر
-                    </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
+                    <div>
+                      <h2 className="text-base font-bold text-[#0A192F]">
+                        كشف الأقساط المتبقية وتذكير يوم 27 الشهري
+                      </h2>
+                      <p className="text-xs text-slate-500 tabular-nums">
+                        موعد الاستحقاق الشهري المعتمد: يوم 27 (القادم:{" "}
+                        {next27thISO})
+                      </p>
+                    </div>
                   </div>
 
                   {(() => {
@@ -2197,54 +2466,62 @@ function AdminDashboardInner() {
                         </div>
                       );
                     }
-                    return cashSubs.map((sub) => (
-                      <div
-                        key={sub.id}
-                        className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <h3 className="text-sm font-bold text-[#0A192F]">
-                              {sub.parentName}
-                            </h3>
-                            <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#E85D2A]">
-                              {sub.paymentMethod === "deferred_end_month"
-                                ? "سداد مؤجل"
-                                : sub.paymentMethod === "cash_48h"
-                                ? "كاش خلال 48 ساعة"
-                                : "متبقي قسط"}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-600 tabular-nums">
-                            موعد الاستحقاق: {sub.nextInstallmentDate} • جوال:{" "}
-                            {sub.primaryPhone}
-                          </p>
-                          {sub.deferredReason && (
-                            <p className="text-xs text-slate-500">
-                              السبب المسجل: {sub.deferredReason}
+                    return cashSubs.map((sub) => {
+                      const cleanPhone = sub.primaryPhone.replace(/\D/g, "");
+                      const intlPhone = cleanPhone.startsWith("05")
+                        ? `966${cleanPhone.slice(1)}`
+                        : cleanPhone;
+                      const reminderText = `السلام عليكم أ. ${sub.parentName}، نذكركم بموعد سداد قسط النقل المدرسي (يوم 27 من الشهر) بقيمة ${sub.remainingAmount.toLocaleString(
+                        "en-US"
+                      )} ر.س، ويمكنكم السداد ومتابعة الكشف المالي عبر بوابة ولي الأمر.`;
+                      return (
+                        <div
+                          key={sub.id}
+                          className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <h3 className="text-sm font-bold text-[#0A192F]">
+                                {sub.parentName}
+                              </h3>
+                              <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#E85D2A]">
+                                {sub.paymentMethod === "deferred_end_month"
+                                  ? "سداد مؤجل"
+                                  : sub.paymentMethod === "cash_48h"
+                                  ? "كاش خلال 48 ساعة"
+                                  : "متبقي قسط"}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 tabular-nums">
+                              موعد الاستحقاق: {sub.nextInstallmentDate} • جوال:{" "}
+                              {sub.primaryPhone}
                             </p>
-                          )}
-                        </div>
+                            {sub.deferredReason && (
+                              <p className="text-xs text-slate-500">
+                                السبب المسجل: {sub.deferredReason}
+                              </p>
+                            )}
+                          </div>
 
-                        <div className="flex items-center gap-3">
-                          <span className="text-base font-bold text-[#E85D2A] tabular-nums">
-                            {sub.remainingAmount.toLocaleString("en-US")} ر.س
-                          </span>
-                          <a
-                            href={`https://wa.me/966${sub.primaryPhone
-                              .replace(/\D/g, "")
-                              .slice(1)}?text=${encodeURIComponent(
-                              `السلام عليكم أ. ${sub.parentName}، تذكير ودي بموعد استحقاق دفعة النقل المدرسي بقيمة ${sub.remainingAmount} ر.س (${sub.nextInstallmentDate}).`
-                            )}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="rounded-full border border-[#1B5DA6] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
-                          >
-                            تذكير واتساب
-                          </a>
+                          <div className="flex items-center gap-3">
+                            <span className="text-base font-bold text-[#E85D2A] tabular-nums">
+                              {sub.remainingAmount.toLocaleString("en-US")} ر.س
+                            </span>
+                            <a
+                              href={`https://wa.me/${intlPhone}?text=${encodeURIComponent(
+                                reminderText
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[#1B5DA6] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              <span>تذكير واتساب</span>
+                            </a>
+                          </div>
                         </div>
-                      </div>
-                    ));
+                      );
+                    });
                   })()}
                 </div>
               )}
@@ -2605,9 +2882,9 @@ function AdminDashboardInner() {
                               {pkg.neighborhoods.join(" • ")}
                             </p>
                             <p className="mt-1.5 text-xs font-semibold text-[#E85D2A] tabular-nums">
-                              شهري: {pkg.monthlyPrice} ر.س | فصلي: {pkg.termPrice}{" "}
-                              ر.س | سنوي: {pkg.annualPrice} ر.س | خصم الأشقاء:{" "}
-                              {pkg.siblingDiscountPercent}%
+                              شهري: {pkg.monthlyPrice} ر.س | فصلي:{" "}
+                              {pkg.termPrice} ر.س | سنوي: {pkg.annualPrice}{" "}
+                              ر.س | خصم الأشقاء: {pkg.siblingDiscountPercent}%
                             </p>
                           </div>
                           <div className="flex items-center gap-2">
@@ -2903,6 +3180,310 @@ function AdminDashboardInner() {
         </section>
       </div>
 
+      {/* Manual Subscription Registration Modal */}
+      {manualModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setManualModalOpen(false)}
+            className="fixed inset-0 bg-[#111827]/50 backdrop-blur-sm"
+          />
+          <form
+            onSubmit={handleSaveManualSubscription}
+            className="relative z-10 max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2">
+                <UserPlus className="h-4 w-4 text-[#E85D2A]" />
+                <h3 className="text-base font-bold text-[#111827]">
+                  تسجيل اشتراك يدوي جديد (وتوليد رسالة واتساب)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManualModalOpen(false)}
+                className="rounded-full border border-slate-200 p-1.5 text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700">
+                  اسم ولي الأمر
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={manParentName}
+                  onChange={(e) => setManParentName(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700">
+                  الجوال الأساسي (واتساب)
+                </label>
+                <input
+                  type="tel"
+                  dir="ltr"
+                  required
+                  value={manPrimaryPhone}
+                  onChange={(e) =>
+                    setManPrimaryPhone(sanitizePhoneInput(e.target.value))
+                  }
+                  placeholder="05XXXXXXXX"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-right text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700">
+                  جوال الطوارئ (اختياري)
+                </label>
+                <input
+                  type="tel"
+                  dir="ltr"
+                  value={manEmergencyPhone}
+                  onChange={(e) =>
+                    setManEmergencyPhone(sanitizePhoneInput(e.target.value))
+                  }
+                  placeholder="05XXXXXXXX"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-right text-xs tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#0A192F]">
+                  بيانات الأبناء ({manStudents.length})
+                </span>
+                {manStudents.length < 5 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManStudents((prev) => [
+                        ...prev,
+                        {
+                          fullName: "",
+                          grade: SCHOOL_GRADES[0],
+                          gender: "ذكر",
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#1B5DA6] border border-slate-200"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>إضافة طالب</span>
+                  </button>
+                )}
+              </div>
+
+              {manStudents.map((st, idx) => (
+                <div
+                  key={idx}
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-12 items-center"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={st.fullName}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setManStudents((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, fullName: val } : item
+                        )
+                      );
+                    }}
+                    placeholder="اسم الطالب الكامل"
+                    className="sm:col-span-6 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                  <select
+                    value={st.grade}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setManStudents((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, grade: val } : item
+                        )
+                      );
+                    }}
+                    className="sm:col-span-4 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                  >
+                    {SCHOOL_GRADES.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="sm:col-span-2 flex items-center gap-1">
+                    <select
+                      value={st.gender}
+                      onChange={(e) => {
+                        const val = e.target.value as "ذكر" | "أنثى";
+                        setManStudents((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, gender: val } : item
+                          )
+                        );
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs"
+                    >
+                      <option value="ذكر">ذكر</option>
+                      <option value="أنثى">أنثى</option>
+                    </select>
+                    {manStudents.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setManStudents((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        className="p-1.5 text-red-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700">
+                  الباقة
+                </label>
+                <select
+                  value={manPackageId}
+                  onChange={(e) => setManPackageId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                >
+                  {packages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700">
+                  الفترة
+                </label>
+                <select
+                  value={manBillingCycle}
+                  onChange={(e) =>
+                    setManBillingCycle(e.target.value as BillingCycle)
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                >
+                  <option value="monthly">شهري</option>
+                  <option value="term">فصل دراسي</option>
+                  <option value="annual">عام دراسي</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700">
+                  الحافلة
+                </label>
+                <select
+                  value={manBusId}
+                  onChange={(e) => setManBusId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                >
+                  {buses.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.busNumber} ({b.driverName})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700">
+                  المبلغ المدفوع (ر.س)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={manPaidAmount}
+                  onChange={(e) => setManPaidAmount(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold tabular-nums text-[#1B5DA6]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700">
+                  الحي السكني
+                </label>
+                <select
+                  value={manNeighborhood}
+                  onChange={(e) => setManNeighborhood(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                >
+                  {NAJRAN_NEIGHBORHOODS.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700">
+                  طريقة السداد
+                </label>
+                <select
+                  value={manPaymentMethod}
+                  onChange={(e) =>
+                    setManPaymentMethod(e.target.value as PaymentMethod)
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                >
+                  <option value="cash_48h">نقدي (كاش)</option>
+                  <option value="bank_transfer">تحويل بنكي</option>
+                  <option value="deferred_end_month">مؤجل (موعد 27)</option>
+                </select>
+              </div>
+            </div>
+
+            <LeafletMapPicker
+              lat={manLat}
+              lng={manLng}
+              heightClass="h-56"
+              onChange={(la, ln) => {
+                setManLat(la);
+                setManLng(ln);
+              }}
+            />
+
+            {manFormError && (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-700">
+                {manFormError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+              <button
+                type="button"
+                onClick={() => setManualModalOpen(false)}
+                className="rounded-full border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                className="rounded-full bg-[#E85D2A] px-5 py-2 text-xs font-bold text-white hover:bg-[#D14B1A]"
+              >
+                اعتماد الاشتراك وتجهيز رسالة الواتساب
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {waModalSub && (
         <WhatsAppCredentialsModal
           subscription={waModalSub}
@@ -2950,7 +3531,11 @@ function AdminDashboardInner() {
             onSubmit={(e) => {
               e.preventDefault();
               if (adminAuth?.role === "general_manager") {
-                updateStaffCredentials("generalManager", gmUserDraft, gmPassDraft);
+                updateStaffCredentials(
+                  "generalManager",
+                  gmUserDraft,
+                  gmPassDraft
+                );
                 updateStaffCredentials("accountant", accUserDraft, accPassDraft);
                 updateStaffCredentials("driver", drvUserDraft, drvPassDraft);
               } else if (adminAuth?.role === "accountant") {
