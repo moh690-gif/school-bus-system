@@ -14,8 +14,8 @@ import {
   Lock,
   LogOut,
   Plus,
-  RotateCcw,
   Search,
+  Tag,
   Trash2,
   Undo2,
   X,
@@ -79,7 +79,8 @@ type ManagerSection =
   | "buses"
   | "finance"
   | "location_changes"
-  | "packages";
+  | "packages"
+  | "promos";
 
 type RequestsSubTab = "pending" | "approved" | "rejected" | "importer";
 type FinanceSubTab =
@@ -89,7 +90,7 @@ type FinanceSubTab =
   | "overdue_ledger";
 type PackagesSubTab = "packages_list" | "site_cms";
 
-// Priority Operational Order (1 to 6) for General Manager
+// Priority Operational Order (1 to 7) for General Manager
 const MANAGER_TABS: Array<{ id: ManagerSection; label: string }> = [
   { id: "overview", label: "النظرة العامة والإحصائيات" },
   { id: "requests", label: "طلبات الاشتراك والاعتماد" },
@@ -97,6 +98,7 @@ const MANAGER_TABS: Array<{ id: ManagerSection; label: string }> = [
   { id: "finance", label: "المالية والحوالات والمتأخرين" },
   { id: "location_changes", label: "طلبات تحديث المواقع" },
   { id: "packages", label: "إدارة الباقات والأحياء" },
+  { id: "promos", label: "كوبونات الخصم" },
 ];
 
 // Focused Accountant Tabs inside Finance
@@ -122,6 +124,10 @@ function AdminDashboardInner() {
     subscriptions,
     packages,
     buses,
+    promoCodes,
+    addPromoCode,
+    togglePromoCodeActive,
+    deletePromoCode,
     locationRequests,
     installmentRequests,
     approveSubscription,
@@ -137,7 +143,6 @@ function AdminDashboardInner() {
     addBus,
     resolveLocationChangeRequest,
     importStudentsBulk,
-    resetDemoData,
   } = useSchoolBus();
 
   const [loginUser, setLoginUser] = useState("");
@@ -256,6 +261,23 @@ function AdminDashboardInner() {
   const [newZone, setNewZone] = useState("");
   const [newCap, setNewCap] = useState("25");
 
+  // Promo Code Creation Form State
+  const [promoCodeInput, setPromoCodeInput] = useState("");
+  const [promoDiscountInput, setPromoDiscountInput] = useState("10");
+  const [promoDurationType, setPromoDurationType] = useState<
+    "permanent" | "limited"
+  >("permanent");
+  const [promoExpiresInput, setPromoExpiresInput] = useState("2026-12-31");
+  const [promoLimitType, setPromoLimitType] = useState<
+    "unlimited" | "limited"
+  >("limited");
+  const [promoMaxUsesInput, setPromoMaxUsesInput] = useState("10");
+  const [promoFormFeedback, setPromoFormFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [expandedPromoId, setExpandedPromoId] = useState<string | null>(null);
+
   const q = searchQuery.trim();
 
   const metrics = useMemo(() => {
@@ -290,6 +312,7 @@ function AdminDashboardInner() {
         sub.referenceCode,
         sub.neighborhood,
         sub.username,
+        sub.promoCode,
         ...studentFields,
       ]);
     };
@@ -424,6 +447,34 @@ function AdminDashboardInner() {
     }
   };
 
+  const handleCreatePromoCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPromoFormFeedback(null);
+    const res = addPromoCode({
+      code: promoCodeInput,
+      discountPercent: Number(promoDiscountInput) || 0,
+      expiresAt:
+        promoDurationType === "limited" ? promoExpiresInput : undefined,
+      maxUses:
+        promoLimitType === "limited"
+          ? Math.max(1, Number(promoMaxUsesInput) || 1)
+          : undefined,
+    });
+    if (!res.ok) {
+      setPromoFormFeedback({
+        type: "error",
+        text: res.error || "تعذر إنشاء الكوبون.",
+      });
+      return;
+    }
+    setPromoCodeInput("");
+    setPromoFormFeedback({
+      type: "success",
+      text: "تم إنشاء كوبون الخصم وتفعيله بنجاح في صفحة الاشتراك.",
+    });
+    setTimeout(() => setPromoFormFeedback(null), 3500);
+  };
+
   if (!isHydrated) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-16 text-center text-sm text-slate-500">
@@ -540,7 +591,7 @@ function AdminDashboardInner() {
     financePage * PAGE_SIZE
   );
 
-  // Sidebar Items: Priority 1..6 for Manager, or Finance Sub-tabs for Accountant
+  // Sidebar Items: Priority 1..7 for Manager, or Finance Sub-tabs for Accountant
   const sidebarItems =
     effectiveRole === "general_manager"
       ? MANAGER_TABS.map((t) => {
@@ -550,6 +601,8 @@ function AdminDashboardInner() {
             badgeCount = metrics.pendingBankTransfersCount;
           if (t.id === "location_changes")
             badgeCount = metrics.pendingLocations.length;
+          if (t.id === "promos")
+            badgeCount = promoCodes.filter((p) => p.active).length;
           return { key: t.id, label: t.label, badgeCount };
         })
       : ACCOUNTANT_SUBTABS.map((t) => ({
@@ -624,17 +677,6 @@ function AdminDashboardInner() {
             </div>
           )}
 
-          {adminAuth?.role === "general_manager" && (
-            <button
-              type="button"
-              onClick={resetDemoData}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:border-slate-300 hover:text-[#0A192F]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>استعادة الافتراضي</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => {
@@ -680,7 +722,7 @@ function AdminDashboardInner() {
               setRequestsPage(1);
               setFinancePage(1);
             }}
-            placeholder="ابحث سريعاً باسم الطالب، اسم ولي الأمر، رقم الجوال، الحي، رقم الحافلة، أو المرجع..."
+            placeholder="ابحث سريعاً باسم الطالب، اسم ولي الأمر، رقم الجوال، الحي، رقم الحافلة، الكوبون، أو المرجع..."
             className="w-full rounded-full border border-slate-200 bg-white py-3 pr-11 pl-24 text-xs sm:text-sm text-[#111827] shadow-xs focus:border-[#1B5DA6] focus:outline-none"
           />
           {searchQuery && (
@@ -952,61 +994,67 @@ function AdminDashboardInner() {
                   <h2 className="border-b border-slate-200 pb-3 text-base font-bold text-[#0A192F]">
                     مؤشر استيعاب الحافلات المباشر
                   </h2>
-                  <div className="mt-4 divide-y divide-slate-200">
-                    {buses.map((bus) => {
-                      const count = metrics.approvedSubs.reduce(
-                        (acc, sub) =>
-                          acc +
-                          sub.students.filter((st) => st.busId === bus.id)
-                            .length,
-                        0
-                      );
-                      const pct = Math.min(
-                        100,
-                        Math.round((count / bus.maxCapacity) * 100)
-                      );
-                      const isFull = count >= bus.maxCapacity;
-                      return (
-                        <div
-                          key={bus.id}
-                          className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-                        >
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <p className="text-sm font-bold text-[#0A192F]">
-                                {bus.busNumber} — {bus.driverName}
+                  {buses.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-slate-500">
+                      لم تتم إضافة حافلات بعد. انتقل إلى «إدارة الحافلات وتوزيع الطلاب» لإضافة أسطول المدرسة.
+                    </p>
+                  ) : (
+                    <div className="mt-4 divide-y divide-slate-200">
+                      {buses.map((bus) => {
+                        const count = metrics.approvedSubs.reduce(
+                          (acc, sub) =>
+                            acc +
+                            sub.students.filter((st) => st.busId === bus.id)
+                              .length,
+                          0
+                        );
+                        const pct = Math.min(
+                          100,
+                          Math.round((count / bus.maxCapacity) * 100)
+                        );
+                        const isFull = count >= bus.maxCapacity;
+                        return (
+                          <div
+                            key={bus.id}
+                            className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <p className="text-sm font-bold text-[#0A192F]">
+                                  {bus.busNumber} — {bus.driverName}
+                                </p>
+                                {isFull && (
+                                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold text-red-700">
+                                    ممتلئ
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-500">
+                                {bus.routeZone}
                               </p>
-                              {isFull && (
-                                <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold text-red-700">
-                                  ممتلئ
-                                </span>
-                              )}
                             </div>
-                            <p className="text-xs text-slate-500">
-                              {bus.routeZone}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-3 sm:w-64">
-                            <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200">
-                              <div
-                                className={`h-full transition-all ${
-                                  isFull ? "bg-red-600" : "bg-[#1B5DA6]"
+                            <div className="flex items-center gap-3 sm:w-64">
+                              <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+                                <div
+                                  className={`h-full transition-all ${
+                                    isFull ? "bg-red-600" : "bg-[#1B5DA6]"
+                                  }`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span
+                                className={`text-xs font-bold tabular-nums ${
+                                  isFull ? "text-red-700" : "text-[#0A192F]"
                                 }`}
-                                style={{ width: `${pct}%` }}
-                              />
+                              >
+                                {count}/{bus.maxCapacity}
+                              </span>
                             </div>
-                            <span
-                              className={`text-xs font-bold tabular-nums ${
-                                isFull ? "text-red-700" : "text-[#0A192F]"
-                              }`}
-                            >
-                              {count}/{bus.maxCapacity}
-                            </span>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1062,7 +1110,7 @@ function AdminDashboardInner() {
                   <div className="space-y-4">
                     {pagedPending.length === 0 ? (
                       <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                        لا توجد طلبات قيد المراجعة مطابقة للبحث حالياً.
+                        لا توجد طلبات قيد المراجعة حالياً.
                       </div>
                     ) : (
                       pagedPending.map((sub) => {
@@ -1081,6 +1129,12 @@ function AdminDashboardInner() {
                                   <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#E85D2A]">
                                     بانتظار الاعتماد
                                   </span>
+                                  {sub.promoCode && (
+                                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                                      كوبون: {sub.promoCode} (-
+                                      {sub.promoDiscountAmount ?? 0} ر.س)
+                                    </span>
+                                  )}
                                 </div>
                                 <h3 className="mt-1.5 text-lg font-bold text-[#0A192F]">
                                   {sub.parentName}
@@ -1137,11 +1191,17 @@ function AdminDashboardInner() {
                                       }}
                                       className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A192F]"
                                     >
-                                      {buses.map((b) => (
-                                        <option key={b.id} value={b.id}>
-                                          {b.busNumber} ({b.driverName})
+                                      {buses.length === 0 ? (
+                                        <option value="">
+                                          أضف حافلة أولاً
                                         </option>
-                                      ))}
+                                      ) : (
+                                        buses.map((b) => (
+                                          <option key={b.id} value={b.id}>
+                                            {b.busNumber} ({b.driverName})
+                                          </option>
+                                        ))
+                                      )}
                                     </select>
                                   </div>
                                 </div>
@@ -1234,99 +1294,105 @@ function AdminDashboardInner() {
                   <div className="space-y-4">
                     {pagedApproved.length === 0 ? (
                       <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                        لا يوجد طلاب مقبولون مطابقون للبحث حالياً.
+                        لا يوجد طلاب مقبولون حالياً.
                       </div>
                     ) : (
                       pagedApproved.map((sub) => {
-                      const pkg = packages.find((p) => p.id === sub.packageId);
-                      return (
-                        <div
-                          key={sub.id}
-                          className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-slate-500 tabular-nums">
-                                  {sub.referenceCode}
-                                </span>
-                                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                                  مقبول ونشط
-                                </span>
-                              </div>
-                              <h3 className="mt-1 text-base font-bold text-[#0A192F]">
-                                {sub.parentName}
-                              </h3>
-                              <p className="text-xs text-slate-600 tabular-nums">
-                                {sub.neighborhood} • اسم المستخدم: {sub.username} •
-                                رمز: {sub.password}
-                              </p>
-                            </div>
-                            <div className="text-left">
-                              <p className="text-xs text-slate-500">{pkg?.name}</p>
-                              <p className="text-base font-bold text-[#1B5DA6] tabular-nums">
-                                {sub.totalAmount.toLocaleString("en-US")} ر.س
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-[#F8FAFC]">
-                            {sub.students.map((stu) => (
-                              <div
-                                key={stu.id}
-                                className="flex flex-col justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center"
-                              >
-                                <div>
-                                  <p className="text-sm font-bold text-[#0A192F]">
-                                    {stu.fullName}
-                                  </p>
-                                  <p className="text-xs text-slate-500">
-                                    {stu.grade} — شعبة {stu.section}
-                                  </p>
+                        const pkg = packages.find((p) => p.id === sub.packageId);
+                        return (
+                          <div
+                            key={sub.id}
+                            className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                    {sub.referenceCode}
+                                  </span>
+                                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                    مقبول ونشط
+                                  </span>
+                                  {sub.promoCode && (
+                                    <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                                      كوبون: {sub.promoCode}
+                                    </span>
+                                  )}
                                 </div>
-                                <select
-                                  value={stu.busId || ""}
-                                  onChange={(e) =>
-                                    assignStudentBus(sub.id, stu.id, e.target.value)
-                                  }
-                                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A192F]"
-                                >
-                                  {buses.map((b) => (
-                                    <option key={b.id} value={b.id}>
-                                      {b.busNumber} ({b.driverName})
-                                    </option>
-                                  ))}
-                                </select>
+                                <h3 className="mt-1 text-base font-bold text-[#0A192F]">
+                                  {sub.parentName}
+                                </h3>
+                                <p className="text-xs text-slate-600 tabular-nums">
+                                  {sub.neighborhood} • اسم المستخدم: {sub.username} •
+                                  رمز: {sub.password}
+                                </p>
                               </div>
-                            ))}
-                          </div>
+                              <div className="text-left">
+                                <p className="text-xs text-slate-500">{pkg?.name}</p>
+                                <p className="text-base font-bold text-[#1B5DA6] tabular-nums">
+                                  {sub.totalAmount.toLocaleString("en-US")} ر.س
+                                </p>
+                              </div>
+                            </div>
 
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPreviewImage({
-                                  title: `صورة باب منزل ${sub.parentName}`,
-                                  url: sub.doorImageUrl,
-                                })
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-[#1B5DA6]"
-                            >
-                              <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                              <span>صورة الباب</span>
-                            </button>
+                            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-[#F8FAFC]">
+                              {sub.students.map((stu) => (
+                                <div
+                                  key={stu.id}
+                                  className="flex flex-col justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center"
+                                >
+                                  <div>
+                                    <p className="text-sm font-bold text-[#0A192F]">
+                                      {stu.fullName}
+                                    </p>
+                                    <p className="text-xs text-slate-500">
+                                      {stu.grade} — شعبة {stu.section}
+                                    </p>
+                                  </div>
+                                  <select
+                                    value={stu.busId || ""}
+                                    onChange={(e) =>
+                                      assignStudentBus(sub.id, stu.id, e.target.value)
+                                    }
+                                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A192F]"
+                                  >
+                                    <option value="">غير محدد</option>
+                                    {buses.map((b) => (
+                                      <option key={b.id} value={b.id}>
+                                        {b.busNumber} ({b.driverName})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              ))}
+                            </div>
 
-                            <button
-                              type="button"
-                              onClick={() => setWaModalSub(sub)}
-                              className="rounded-full border border-[#1B5DA6] bg-[#EFF6FF] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
-                            >
-                              رسالة الواتساب وبيانات الدخول ({sub.username})
-                            </button>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewImage({
+                                    title: `صورة باب منزل ${sub.parentName}`,
+                                    url: sub.doorImageUrl,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-[#1B5DA6]"
+                              >
+                                <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                                <span>صورة الباب</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setWaModalSub(sub)}
+                                className="rounded-full border border-[#1B5DA6] bg-[#EFF6FF] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
+                              >
+                                رسالة الواتساب وبيانات الدخول ({sub.username})
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })
+                        );
+                      })
                     )}
 
                     <PaginationBar
@@ -1412,21 +1478,22 @@ function AdminDashboardInner() {
                           .filter((st) => st.busId === bus.id)
                           .map((st) => ({ sub, st }))
                       );
-                      const busStudents = !q || busMatchesQuery
-                        ? allBusStudents
-                        : allBusStudents.filter(({ sub, st }) =>
-                            matchesSearchTokens(q, [
-                              st.fullName,
-                              st.grade,
-                              sub.parentName,
-                              sub.primaryPhone,
-                              sub.emergencyPhone,
-                              sub.neighborhood,
-                              sub.referenceCode,
-                              bus.busNumber,
-                              bus.driverName,
-                            ])
-                          );
+                      const busStudents =
+                        !q || busMatchesQuery
+                          ? allBusStudents
+                          : allBusStudents.filter(({ sub, st }) =>
+                              matchesSearchTokens(q, [
+                                st.fullName,
+                                st.grade,
+                                sub.parentName,
+                                sub.primaryPhone,
+                                sub.emergencyPhone,
+                                sub.neighborhood,
+                                sub.referenceCode,
+                                bus.busNumber,
+                                bus.driverName,
+                              ])
+                            );
                       return {
                         bus,
                         busStudents,
@@ -1439,7 +1506,7 @@ function AdminDashboardInner() {
                   if (busCards.length === 0) {
                     return (
                       <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                        لا توجد حافلات أو طلاب مطابقون للبحث.
+                        لا توجد حافلات مسجلة بعد. استخدم النموذج أدناه لإضافة حافلات المدرسة.
                       </div>
                     );
                   }
@@ -1452,88 +1519,88 @@ function AdminDashboardInner() {
                     const isFull = totalOnBus >= bus.maxCapacity;
 
                     return (
-                    <div
-                      key={bus.id}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs"
-                    >
-                      <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="text-lg font-bold text-[#0A192F]">
-                              {bus.busNumber}
-                            </h3>
-                            <span className="rounded-full border border-slate-200 bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                              لوحة: {bus.plateNumber}
-                            </span>
-                            {isFull && (
-                              <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-bold text-red-700">
-                                الحافلة ممتلئة
+                      <div
+                        key={bus.id}
+                        className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs"
+                      >
+                        <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h3 className="text-lg font-bold text-[#0A192F]">
+                                {bus.busNumber}
+                              </h3>
+                              <span className="rounded-full border border-slate-200 bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                لوحة: {bus.plateNumber}
                               </span>
-                            )}
-                          </div>
-                          <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                            السائق: {bus.driverName} ({bus.driverPhone}) • النطاق:{" "}
-                            {bus.routeZone}
-                          </p>
-                        </div>
-
-                        <div className="sm:w-56">
-                          <div className="flex items-center justify-between text-xs font-bold tabular-nums">
-                            <span className="text-[#0A192F]">السعة المشغولة</span>
-                            <span
-                              className={isFull ? "text-red-700" : "text-[#0A192F]"}
-                            >
-                              {totalOnBus}/{bus.maxCapacity}
-                            </span>
-                          </div>
-                          <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
-                            <div
-                              className={`h-full transition-all ${
-                                isFull ? "bg-red-600" : "bg-[#1B5DA6]"
-                              }`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      {busStudents.length > 0 ? (
-                        <div className="mt-3 divide-y divide-slate-100">
-                          {busStudents.map(({ sub, st }) => (
-                            <div
-                              key={st.id}
-                              className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                            >
-                              <div>
-                                <span className="font-bold text-[#0A192F]">
-                                  {st.fullName}
+                              {isFull && (
+                                <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-bold text-red-700">
+                                  الحافلة ممتلئة
                                 </span>
-                                <span className="mr-2 text-slate-500">
-                                  ({st.grade} — {sub.neighborhood})
-                                </span>
-                              </div>
-                              <select
-                                value={st.busId || ""}
-                                onChange={(e) =>
-                                  assignStudentBus(sub.id, st.id, e.target.value)
-                                }
-                                className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#0A192F]"
-                              >
-                                {buses.map((b) => (
-                                  <option key={b.id} value={b.id}>
-                                    نقل إلى {b.busNumber}
-                                  </option>
-                                ))}
-                              </select>
+                              )}
                             </div>
-                          ))}
+                            <p className="mt-1 text-xs text-slate-600 tabular-nums">
+                              السائق: {bus.driverName} ({bus.driverPhone}) • النطاق:{" "}
+                              {bus.routeZone}
+                            </p>
+                          </div>
+
+                          <div className="sm:w-56">
+                            <div className="flex items-center justify-between text-xs font-bold tabular-nums">
+                              <span className="text-[#0A192F]">السعة المشغولة</span>
+                              <span
+                                className={isFull ? "text-red-700" : "text-[#0A192F]"}
+                              >
+                                {totalOnBus}/{bus.maxCapacity}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+                              <div
+                                className={`h-full transition-all ${
+                                  isFull ? "bg-red-600" : "bg-[#1B5DA6]"
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
                         </div>
-                      ) : (
-                        <p className="mt-3 text-xs text-slate-500">
-                          لا يوجد طلاب مسجلون على هذه الحافلة مطابقة للبحث.
-                        </p>
-                      )}
-                    </div>
+
+                        {busStudents.length > 0 ? (
+                          <div className="mt-3 divide-y divide-slate-100">
+                            {busStudents.map(({ sub, st }) => (
+                              <div
+                                key={st.id}
+                                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                              >
+                                <div>
+                                  <span className="font-bold text-[#0A192F]">
+                                    {st.fullName}
+                                  </span>
+                                  <span className="mr-2 text-slate-500">
+                                    ({st.grade} — {sub.neighborhood})
+                                  </span>
+                                </div>
+                                <select
+                                  value={st.busId || ""}
+                                  onChange={(e) =>
+                                    assignStudentBus(sub.id, st.id, e.target.value)
+                                  }
+                                  className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#0A192F]"
+                                >
+                                  {buses.map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                      نقل إلى {b.busNumber}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-3 text-xs text-slate-500">
+                            لا يوجد طلاب مسجلون على هذه الحافلة حالياً.
+                          </p>
+                        )}
+                      </div>
                     );
                   });
                 })()}
@@ -1569,7 +1636,7 @@ function AdminDashboardInner() {
                     required
                     value={newBusNum}
                     onChange={(e) => setNewBusNum(e.target.value)}
-                    placeholder="رقم الباص (مثال: باص 15)"
+                    placeholder="رقم الباص (مثال: باص 1)"
                     className="rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
                   />
                   <input
@@ -1676,122 +1743,131 @@ function AdminDashboardInner() {
 
                     {pagedFinancial.length === 0 ? (
                       <p className="py-6 text-center text-sm text-slate-500">
-                        لا توجد سجلات مالية مطابقة للبحث.
+                        لا توجد سجلات مالية مسجلة حالياً.
                       </p>
                     ) : (
                       <>
                         {/* Mobile Cards */}
-                    <div className="space-y-3 md:hidden">
-                      {pagedFinancial.map((sub) => {
-                        const rem = Math.max(0, sub.totalAmount - sub.paidAmount);
-                        return (
-                          <div
-                            key={sub.id}
-                            className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <p className="text-sm font-bold text-[#0A192F]">
-                                  {sub.parentName}
-                                </p>
-                                <p className="mt-0.5 text-[11px] font-semibold text-slate-500 tabular-nums">
-                                  {sub.referenceCode}
-                                </p>
-                              </div>
-                              <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 tabular-nums whitespace-nowrap">
-                                {sub.nextInstallmentDate}
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 rounded-xl border border-slate-200 bg-white text-center">
-                              <div className="px-2 py-2">
-                                <p className="text-[10px] text-slate-500">الإجمالي</p>
-                                <p className="mt-0.5 text-xs font-bold text-[#0A192F] tabular-nums whitespace-nowrap">
-                                  {sub.totalAmount.toLocaleString("en-US")} ر.س
-                                </p>
-                              </div>
-                              <div className="px-2 py-2">
-                                <p className="text-[10px] text-slate-500">المدفوع</p>
-                                <p className="mt-0.5 text-xs font-bold text-[#1B5DA6] tabular-nums whitespace-nowrap">
-                                  {sub.paidAmount.toLocaleString("en-US")} ر.س
-                                </p>
-                              </div>
-                              <div className="px-2 py-2">
-                                <p className="text-[10px] text-slate-500">المتبقي</p>
-                                <p className="mt-0.5 text-xs font-bold text-[#E85D2A] tabular-nums whitespace-nowrap">
-                                  {rem.toLocaleString("en-US")} ر.س
-                                </p>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Desktop Table */}
-                    <div className="hidden overflow-x-auto md:block">
-                      <table className="w-full text-right text-xs">
-                        <thead>
-                          <tr className="border-b border-slate-200 text-slate-500">
-                            <th className="py-3 font-semibold whitespace-nowrap">
-                              المرجع
-                            </th>
-                            <th className="py-3 font-semibold whitespace-nowrap">
-                              ولي الأمر
-                            </th>
-                            <th className="py-3 font-semibold whitespace-nowrap">
-                              الإجمالي
-                            </th>
-                            <th className="py-3 font-semibold whitespace-nowrap">
-                              المدفوع
-                            </th>
-                            <th className="py-3 font-semibold whitespace-nowrap">
-                              المتبقي
-                            </th>
-                            <th className="py-3 font-semibold whitespace-nowrap">
-                              موعد الاستحقاق
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <div className="space-y-3 md:hidden">
                           {pagedFinancial.map((sub) => {
                             const rem = Math.max(
                               0,
                               sub.totalAmount - sub.paidAmount
                             );
                             return (
-                              <tr key={sub.id}>
-                                <td className="py-3 font-semibold tabular-nums whitespace-nowrap">
-                                  {sub.referenceCode}
-                                </td>
-                                <td className="py-3 text-[#0A192F] font-medium">
-                                  {sub.parentName}
-                                </td>
-                                <td className="py-3 tabular-nums whitespace-nowrap">
-                                  {sub.totalAmount.toLocaleString("en-US")} ر.س
-                                </td>
-                                <td className="py-3 font-semibold text-[#1B5DA6] tabular-nums whitespace-nowrap">
-                                  {sub.paidAmount.toLocaleString("en-US")} ر.س
-                                </td>
-                                <td className="py-3 font-semibold text-[#E85D2A] tabular-nums whitespace-nowrap">
-                                  {rem.toLocaleString("en-US")} ر.س
-                                </td>
-                                <td className="py-3 text-slate-600 tabular-nums whitespace-nowrap">
-                                  {sub.nextInstallmentDate}
-                                </td>
-                              </tr>
+                              <div
+                                key={sub.id}
+                                className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <p className="text-sm font-bold text-[#0A192F]">
+                                      {sub.parentName}
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] font-semibold text-slate-500 tabular-nums">
+                                      {sub.referenceCode}
+                                    </p>
+                                  </div>
+                                  <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                                    {sub.nextInstallmentDate}
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 rounded-xl border border-slate-200 bg-white text-center">
+                                  <div className="px-2 py-2">
+                                    <p className="text-[10px] text-slate-500">
+                                      الإجمالي
+                                    </p>
+                                    <p className="mt-0.5 text-xs font-bold text-[#0A192F] tabular-nums whitespace-nowrap">
+                                      {sub.totalAmount.toLocaleString("en-US")} ر.س
+                                    </p>
+                                  </div>
+                                  <div className="px-2 py-2">
+                                    <p className="text-[10px] text-slate-500">
+                                      المدفوع
+                                    </p>
+                                    <p className="mt-0.5 text-xs font-bold text-[#1B5DA6] tabular-nums whitespace-nowrap">
+                                      {sub.paidAmount.toLocaleString("en-US")} ر.س
+                                    </p>
+                                  </div>
+                                  <div className="px-2 py-2">
+                                    <p className="text-[10px] text-slate-500">
+                                      المتبقي
+                                    </p>
+                                    <p className="mt-0.5 text-xs font-bold text-[#E85D2A] tabular-nums whitespace-nowrap">
+                                      {rem.toLocaleString("en-US")} ر.س
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
                             );
                           })}
-                        </tbody>
-                      </table>
-                    </div>
+                        </div>
 
-                    <PaginationBar
-                      currentPage={financePage}
-                      totalItems={metrics.filteredNonRejected.length}
-                      pageSize={PAGE_SIZE}
-                      onPageChange={setFinancePage}
-                    />
+                        {/* Desktop Table */}
+                        <div className="hidden overflow-x-auto md:block">
+                          <table className="w-full text-right text-xs">
+                            <thead>
+                              <tr className="border-b border-slate-200 text-slate-500">
+                                <th className="py-3 font-semibold whitespace-nowrap">
+                                  المرجع
+                                </th>
+                                <th className="py-3 font-semibold whitespace-nowrap">
+                                  ولي الأمر
+                                </th>
+                                <th className="py-3 font-semibold whitespace-nowrap">
+                                  الإجمالي
+                                </th>
+                                <th className="py-3 font-semibold whitespace-nowrap">
+                                  المدفوع
+                                </th>
+                                <th className="py-3 font-semibold whitespace-nowrap">
+                                  المتبقي
+                                </th>
+                                <th className="py-3 font-semibold whitespace-nowrap">
+                                  موعد الاستحقاق
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {pagedFinancial.map((sub) => {
+                                const rem = Math.max(
+                                  0,
+                                  sub.totalAmount - sub.paidAmount
+                                );
+                                return (
+                                  <tr key={sub.id}>
+                                    <td className="py-3 font-semibold tabular-nums whitespace-nowrap">
+                                      {sub.referenceCode}
+                                    </td>
+                                    <td className="py-3 text-[#0A192F] font-medium">
+                                      {sub.parentName}
+                                    </td>
+                                    <td className="py-3 tabular-nums whitespace-nowrap">
+                                      {sub.totalAmount.toLocaleString("en-US")} ر.س
+                                    </td>
+                                    <td className="py-3 font-semibold text-[#1B5DA6] tabular-nums whitespace-nowrap">
+                                      {sub.paidAmount.toLocaleString("en-US")} ر.س
+                                    </td>
+                                    <td className="py-3 font-semibold text-[#E85D2A] tabular-nums whitespace-nowrap">
+                                      {rem.toLocaleString("en-US")} ر.س
+                                    </td>
+                                    <td className="py-3 text-slate-600 tabular-nums whitespace-nowrap">
+                                      {sub.nextInstallmentDate}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <PaginationBar
+                          currentPage={financePage}
+                          totalItems={metrics.filteredNonRejected.length}
+                          pageSize={PAGE_SIZE}
+                          onPageChange={setFinancePage}
+                        />
                       </>
                     )}
                   </div>
@@ -1905,69 +1981,77 @@ function AdminDashboardInner() {
                     </h2>
                   </div>
 
-                  {metrics.filteredNonRejected
-                    .filter((s) => s.paymentMethod === "bank_transfer")
-                    .map((sub) => (
-                      <div
-                        key={sub.id}
-                        className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-slate-500 tabular-nums">
-                              {sub.referenceCode}
-                            </span>
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                sub.receiptVerified
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : "bg-[#FFF3EE] text-[#E85D2A]"
-                              }`}
-                            >
-                              {sub.receiptVerified
-                                ? "حوالة مؤكدة"
-                                : "بانتظار المطابقة البنكية"}
-                            </span>
+                  {metrics.filteredNonRejected.filter(
+                    (s) => s.paymentMethod === "bank_transfer"
+                  ).length === 0 ? (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                      لا توجد حوالات بنكية مسجلة حالياً.
+                    </div>
+                  ) : (
+                    metrics.filteredNonRejected
+                      .filter((s) => s.paymentMethod === "bank_transfer")
+                      .map((sub) => (
+                        <div
+                          key={sub.id}
+                          className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                        >
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                {sub.referenceCode}
+                              </span>
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                  sub.receiptVerified
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-[#FFF3EE] text-[#E85D2A]"
+                                }`}
+                              >
+                                {sub.receiptVerified
+                                  ? "حوالة مؤكدة"
+                                  : "بانتظار المطابقة البنكية"}
+                              </span>
+                            </div>
+                            <h3 className="mt-1 text-base font-bold text-[#0A192F]">
+                              {sub.parentName}
+                            </h3>
+                            <p className="mt-1 text-xs text-slate-600 tabular-nums">
+                              المبلغ المطلوب:{" "}
+                              {sub.totalAmount.toLocaleString("en-US")} ر.س •
+                              المدفوع: {sub.paidAmount.toLocaleString("en-US")} ر.س
+                            </p>
                           </div>
-                          <h3 className="mt-1 text-base font-bold text-[#0A192F]">
-                            {sub.parentName}
-                          </h3>
-                          <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                            المبلغ المطلوب:{" "}
-                            {sub.totalAmount.toLocaleString("en-US")} ر.س •
-                            المدفوع: {sub.paidAmount.toLocaleString("en-US")} ر.س
-                          </p>
-                        </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          {sub.receiptImageUrl && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPreviewImage({
-                                  title: `إيصال ${sub.parentName}`,
-                                  url: sub.receiptImageUrl!,
-                                })
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
-                            >
-                              <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                              <span>عرض الإيصال</span>
-                            </button>
-                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {sub.receiptImageUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewImage({
+                                    title: `إيصال ${sub.parentName}`,
+                                    url: sub.receiptImageUrl!,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
+                              >
+                                <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                                <span>عرض الإيصال</span>
+                              </button>
+                            )}
 
-                          {!sub.receiptVerified && (
-                            <button
-                              type="button"
-                              onClick={() => verifyReceiptOnly(sub.id, true)}
-                              className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
-                            >
-                              مطابقة واعتماد التحويل
-                            </button>
-                          )}
+                            {!sub.receiptVerified && (
+                              <button
+                                type="button"
+                                onClick={() => verifyReceiptOnly(sub.id, true)}
+                                className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                              >
+                                مطابقة واعتماد التحويل
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))
+                  )}
                 </div>
               )}
 
@@ -1986,7 +2070,7 @@ function AdminDashboardInner() {
                     if (cashSubs.length === 0) {
                       return (
                         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                          لا توجد اشتراكات متبقية السداد مطابقة للبحث.
+                          لا توجد اشتراكات متبقية السداد حالياً.
                         </div>
                       );
                     }
@@ -2114,7 +2198,7 @@ function AdminDashboardInner() {
                     if (cashSubs.length === 0) {
                       return (
                         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                          لا توجد اشتراكات متبقية السداد مطابقة للبحث.
+                          لا توجد اشتراكات متبقية السداد حالياً.
                         </div>
                       );
                     }
@@ -2556,6 +2640,271 @@ function AdminDashboardInner() {
                 )}
               </div>
             )}
+
+          {/* 7. PROMO CODES MANAGEMENT */}
+          {activeSection === "promos" && effectiveRole === "general_manager" && (
+            <div className="space-y-6">
+              <form
+                onSubmit={handleCreatePromoCode}
+                className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 shadow-xs"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <div className="flex items-center gap-2">
+                    <Tag className="h-4 w-4 text-[#E85D2A]" />
+                    <h2 className="text-base font-bold text-[#0A192F]">
+                      إنشاء كوبون خصم جديد
+                    </h2>
+                  </div>
+                  <span className="rounded-full bg-[#EFF6FF] px-3 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                    يُفعّل فوراً في نموذج الاشتراك
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700">
+                      رمز الكوبون
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      required
+                      value={promoCodeInput}
+                      onChange={(e) =>
+                        setPromoCodeInput(e.target.value.toUpperCase())
+                      }
+                      placeholder="مثال: CDS10"
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-right text-sm font-bold uppercase text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700">
+                      نسبة الخصم (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      required
+                      value={promoDiscountInput}
+                      onChange={(e) => setPromoDiscountInput(e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-bold tabular-nums text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700">
+                      مدة الصلاحية
+                    </label>
+                    <select
+                      value={promoDurationType}
+                      onChange={(e) =>
+                        setPromoDurationType(
+                          e.target.value as "permanent" | "limited"
+                        )
+                      }
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
+                    >
+                      <option value="permanent">دائم (بدون تاريخ انتهاء)</option>
+                      <option value="limited">محدد بتاريخ انتهاء</option>
+                    </select>
+                    {promoDurationType === "limited" && (
+                      <input
+                        type="date"
+                        required
+                        value={promoExpiresInput}
+                        onChange={(e) => setPromoExpiresInput(e.target.value)}
+                        className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700">
+                      عدد المستفيدين المسموح
+                    </label>
+                    <select
+                      value={promoLimitType}
+                      onChange={(e) =>
+                        setPromoLimitType(
+                          e.target.value as "unlimited" | "limited"
+                        )
+                      }
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
+                    >
+                      <option value="limited">محدد بعدد أشخاص</option>
+                      <option value="unlimited">غير محدود</option>
+                    </select>
+                    {promoLimitType === "limited" && (
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={promoMaxUsesInput}
+                        onChange={(e) => setPromoMaxUsesInput(e.target.value)}
+                        placeholder="مثال: 10 أشخاص"
+                        className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {promoFormFeedback && (
+                  <p
+                    className={`rounded-xl px-4 py-2.5 text-xs font-bold ${
+                      promoFormFeedback.type === "success"
+                        ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : "border border-red-200 bg-red-50 text-red-700"
+                    }`}
+                  >
+                    {promoFormFeedback.text}
+                  </p>
+                )}
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#D14B1A]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>إنشاء وتفعيل الكوبون</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <h3 className="text-base font-bold text-[#0A192F]">
+                    سجل كوبونات الخصم والمتابعة ({promoCodes.length})
+                  </h3>
+                </div>
+
+                {promoCodes.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-slate-500">
+                    لا توجد كوبونات خصم منشأة حالياً. أنشئ أول كوبون من النموذج أعلاه.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {promoCodes.map((promo) => {
+                      const limitLabel = promo.maxUses
+                        ? `${promo.usedCount} / ${promo.maxUses} مستخدم`
+                        : `${promo.usedCount} مستخدم (غير محدود)`;
+                      const remainingUses = promo.maxUses
+                        ? Math.max(0, promo.maxUses - promo.usedCount)
+                        : null;
+                      const isExpanded = expandedPromoId === promo.id;
+
+                      return (
+                        <div
+                          key={promo.id}
+                          className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 sm:p-5 space-y-3"
+                        >
+                          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded-lg bg-[#111827] px-3 py-1 text-xs font-extrabold tracking-wider text-white">
+                                  {promo.code}
+                                </span>
+                                <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-xs font-bold text-[#E85D2A]">
+                                  خصم {promo.discountPercent}%
+                                </span>
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                    promo.active
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : "bg-slate-200 text-slate-600"
+                                  }`}
+                                >
+                                  {promo.active ? "نشط" : "متوقف / مكتمل"}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-600 tabular-nums">
+                                الاستهلاك: <strong>{limitLabel}</strong>
+                                {remainingUses !== null
+                                  ? ` (المتبقي: ${remainingUses})`
+                                  : ""}
+                                {" • "}
+                                الصلاحية:{" "}
+                                {promo.expiresAt
+                                  ? `حتى ${promo.expiresAt}`
+                                  : "دائم"}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {promo.usedBy && promo.usedBy.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedPromoId(
+                                      isExpanded ? null : promo.id
+                                    )
+                                  }
+                                  className="rounded-full border border-[#1B5DA6] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
+                                >
+                                  {isExpanded
+                                    ? "إخفاء المستفيدين"
+                                    : `عرض المستفيدين (${promo.usedBy.length})`}
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => togglePromoCodeActive(promo.id)}
+                                className="rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#1B5DA6]"
+                              >
+                                {promo.active ? "إيقاف" : "تفعيل"}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => deletePromoCode(promo.id)}
+                                className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>حذف</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {isExpanded &&
+                            promo.usedBy &&
+                            promo.usedBy.length > 0 && (
+                              <div className="mt-3 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white px-4">
+                                {promo.usedBy.map((u, idx) => (
+                                  <div
+                                    key={`${u.subscriptionId}-${idx}`}
+                                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                                  >
+                                    <div>
+                                      <span className="font-bold text-[#0A192F]">
+                                        {u.parentName}
+                                      </span>
+                                      <span className="mr-2 text-slate-500 tabular-nums">
+                                        ({u.primaryPhone} — {u.referenceCode})
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-3 tabular-nums">
+                                      <span className="font-bold text-emerald-700">
+                                        خصم {u.discountAmount} ر.س
+                                      </span>
+                                      <span className="text-slate-400">
+                                        {u.usedAt}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </section>
       </div>
 
