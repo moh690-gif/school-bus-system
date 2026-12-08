@@ -127,7 +127,6 @@ export interface NewSubscriptionInput {
   students: Array<{
     fullName: string;
     grade: string;
-    section: string;
     gender: "ذكر" | "أنثى";
   }>;
 }
@@ -261,7 +260,6 @@ interface SchoolBusContextValue {
       primaryPhone: string;
       studentName: string;
       grade: string;
-      section: string;
       gender: "ذكر" | "أنثى";
       neighborhood: string;
       busNumber?: string;
@@ -566,9 +564,6 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
   const clearStorageWarning = useCallback(() => setStorageWarning(null), []);
 
-  // ==========================================
-  // PROMO CODES VALIDATION & MANAGEMENT
-  // ==========================================
   const validatePromoCode = useCallback(
     (codeInput: string): { valid: boolean; promo?: PromoCode; error?: string } => {
       const cleanCode = sanitizeText(codeInput, 40).toUpperCase().replace(/\s+/g, "");
@@ -772,7 +767,6 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         id: `stu-${ts}-${idx + 1}`,
         fullName: sanitizeText(s.fullName, 120),
         grade: sanitizeText(s.grade, 60),
-        section: sanitizeText(s.section, 20) || "أ",
         gender: s.gender === "أنثى" ? "أنثى" : "ذكر",
         dailyAbsence: "none",
         driverStatus: "waiting",
@@ -837,7 +831,6 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
       persistSingleSubscription(newSub);
 
-      // Increment Promo Code usage counter and log parent details
       if (pricing.appliedPromoCode) {
         const appliedCode = pricing.appliedPromoCode;
         const today = getRiyadhDateISO();
@@ -1464,7 +1457,6 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         primaryPhone: string;
         studentName: string;
         grade: string;
-        section: string;
         gender: "ذكر" | "أنثى";
         neighborhood: string;
         busNumber?: string;
@@ -1517,7 +1509,6 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
               id: `stu-imp-${baseTs}-${index}`,
               fullName: sanitizeText(row.studentName, 120),
               grade: sanitizeText(row.grade, 60) || "الأول الابتدائي",
-              section: sanitizeText(row.section, 20) || "أ",
               gender: row.gender === "أنثى" ? "أنثى" : "ذكر",
               busId: matchedBus?.id,
               dailyAbsence: "none",
