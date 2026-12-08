@@ -16,19 +16,13 @@ import {
   sanitizeText,
   validateSpreadsheetFile,
 } from "@/lib/security";
-
-export interface ImportedStudentPayload {
-  parentName: string;
-  primaryPhone: string;
-  studentName: string;
-  grade: string;
-  gender: "ذكر" | "أنثى";
-  neighborhood: string;
-  busNumber?: string;
-}
+import type { BulkStudentRowInput } from "@/context/SchoolBusContext";
 
 interface SmartStudentImporterProps {
-  onImportValidRows: (rows: ImportedStudentPayload[]) => number;
+  onImportValidRows: (rows: BulkStudentRowInput[]) => {
+    approvedCount: number;
+    pendingCount: number;
+  };
 }
 
 type FieldKey =
@@ -38,16 +32,20 @@ type FieldKey =
   | "grade"
   | "gender"
   | "neighborhood"
-  | "busNumber";
+  | "busNumber"
+  | "paidAmount"
+  | "totalAmount";
 
 const FIELD_LABELS: Record<FieldKey, string> = {
-  studentName: "اسم الطالب (أساسي)",
+  studentName: "اسم الطالب",
   parentName: "اسم ولي الأمر",
-  primaryPhone: "رقم الجوال (أساسي)",
+  primaryPhone: "رقم الجوال",
   grade: "الصف الدراسي",
   gender: "الجنس",
   neighborhood: "الحي / الموقع",
   busNumber: "رقم الباص",
+  paidAmount: "المبلغ المدفوع مسبقاً",
+  totalAmount: "إجمالي الرسوم / العقد",
 };
 
 function normalizeHeader(text: string): string {
@@ -70,6 +68,8 @@ function detectColumnMapping(headers: string[]): Record<FieldKey, string> {
     gender: "",
     neighborhood: "",
     busNumber: "",
+    paidAmount: "",
+    totalAmount: "",
   };
 
   const usedHeaders = new Set<string>();
@@ -126,6 +126,23 @@ function detectColumnMapping(headers: string[]): Record<FieldKey, string> {
     "location",
   ]);
   mapping.busNumber = pickByKeywords(["باص", "حافله", "مسار", "bus", "route"]);
+  mapping.paidAmount = pickByKeywords([
+    "مدفوع",
+    "دفع",
+    "حاسب",
+    "مسدد",
+    "واصل",
+    "paid",
+    "amount",
+  ]);
+  mapping.totalAmount = pickByKeywords([
+    "اجمالي",
+    "رسوم",
+    "عقد",
+    "مطلوب",
+    "total",
+    "fee",
+  ]);
 
   return mapping;
 }
@@ -144,6 +161,8 @@ export function SmartStudentImporter({
     gender: "",
     neighborhood: "",
     busNumber: "",
+    paidAmount: "",
+    totalAmount: "",
   });
   const [parsing, setParsing] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -153,9 +172,9 @@ export function SmartStudentImporter({
     const csvContent =
       "\uFEFF" +
       [
-        "ولي الأمر,الجوال,اسم الطالب,الصف,الجنس,الحي,الباص",
-        "عبدالله فهد الدوسري,0501234567,سلمان عبدالله فهد الدوسري,الرابع الابتدائي,ذكر,حي الفهد,باص 1",
-        "نورة سعد القحطاني,0557654321,ريم سعد القحطاني,KG2 (كي جي تو),أنثى,حي العريسة,باص 2",
+        "ولي الأمر,الجوال,اسم الطالب,الصف,الجنس,الحي,الباص,المدفوع,الإجمالي",
+        "عبدالله فهد الدوسري,0501234567,سلمان عبدالله فهد الدوسري,الرابع الابتدائي,ذكر,حي الفهد,باص 1,1000,1550",
+        "نورة سعد القحطاني,0557654321,ريم سعد القحطاني,KG2 (كي جي تو),أنثى,حي العريسة,باص 2,1550,1550",
       ].join("\n");
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -234,65 +253,100 @@ export function SmartStudentImporter({
   };
 
   const parsedPreview = useMemo(() => {
-    return rawRows.map((row, idx) => {
-      const readField = (key: FieldKey) => {
-        const col = mapping[key];
-        return col ? String(row[col] ?? "").trim() : "";
-      };
+    return rawRows
+      .map((row, idx) => {
+        const readField = (key: FieldKey) => {
+          const col = mapping[key];
+          return col ? String(row[col] ?? "").trim() : "";
+        };
 
-      const studentName = sanitizeText(readField("studentName"), 120);
-      const rawPhone = normalizeDigits(readField("primaryPhone"));
-      const normalizedPhone = normalizeSaudiPhone(rawPhone);
-      const parentName =
-        sanitizeText(readField("parentName"), 120) || "ولي أمر مستورد";
-      const grade =
-        sanitizeText(readField("grade"), 60) || "الأول الابتدائي";
-      const genderRaw = readField("gender");
-      const gender: "ذكر" | "أنثى" =
-        genderRaw.includes("أنثى") ||
-        genderRaw.includes("انثى") ||
-        genderRaw.toLowerCase() === "f" ||
-        genderRaw.toLowerCase() === "female"
-          ? "أنثى"
-          : "ذكر";
-      const neighborhood =
-        sanitizeText(readField("neighborhood"), 80) || NAJRAN_NEIGHBORHOODS[0];
-      const busNumber = sanitizeText(readField("busNumber"), 30);
+        const studentName = sanitizeText(readField("studentName"), 120);
+        const rawPhone = normalizeDigits(readField("primaryPhone"));
+        const normalizedPhone = normalizeSaudiPhone(rawPhone);
+        const parentNameRaw = sanitizeText(readField("parentName"), 120);
+        const gradeRaw = sanitizeText(readField("grade"), 60);
+        const neighborhoodRaw = sanitizeText(readField("neighborhood"), 80);
+        const busNumber = sanitizeText(readField("busNumber"), 30);
 
-      const missingReasons: string[] = [];
-      if (!studentName) missingReasons.push("اسم الطالب");
-      if (!isValidSaudiPhone(normalizedPhone)) {
-        missingReasons.push("رقم الجوال (05XXXXXXXX)");
-      }
+        const genderRaw = readField("gender");
+        const gender: "ذكر" | "أنثى" =
+          genderRaw.includes("أنثى") ||
+          genderRaw.includes("انثى") ||
+          genderRaw.toLowerCase() === "f" ||
+          genderRaw.toLowerCase() === "female"
+            ? "أنثى"
+            : "ذكر";
 
-      return {
-        rowNumber: idx + 2,
-        valid: missingReasons.length === 0,
-        missingReasons,
-        payload: {
-          parentName,
-          primaryPhone: normalizedPhone,
-          studentName,
-          grade,
-          gender,
-          neighborhood,
-          busNumber: busNumber || undefined,
-        } satisfies ImportedStudentPayload,
-      };
-    });
+        const paidStr = normalizeDigits(readField("paidAmount"));
+        const totalStr = normalizeDigits(readField("totalAmount"));
+        const paidAmount =
+          paidStr !== "" && Number.isFinite(Number(paidStr))
+            ? Math.max(0, Number(paidStr))
+            : undefined;
+        const totalAmount =
+          totalStr !== "" && Number.isFinite(Number(totalStr))
+            ? Math.max(0, Number(totalStr))
+            : undefined;
+
+        // Skip completely empty rows
+        if (
+          !studentName &&
+          !parentNameRaw &&
+          !rawPhone &&
+          !gradeRaw &&
+          !neighborhoodRaw
+        ) {
+          return null;
+        }
+
+        const missingReasons: string[] = [];
+        if (!studentName) missingReasons.push("اسم الطالب");
+        if (!parentNameRaw) missingReasons.push("اسم ولي الأمر");
+        if (!isValidSaudiPhone(normalizedPhone)) {
+          missingReasons.push("رقم الجوال (05XXXXXXXX)");
+        }
+        if (!neighborhoodRaw) missingReasons.push("الحي / الموقع");
+        if (!gradeRaw) missingReasons.push("الصف الدراسي");
+
+        const isComplete = missingReasons.length === 0;
+
+        return {
+          rowNumber: idx + 2,
+          isComplete,
+          missingReasons,
+          payload: {
+            parentName: parentNameRaw || "ولي أمر مستورد",
+            primaryPhone: normalizedPhone,
+            studentName: studentName || "طالب مستورد",
+            grade: gradeRaw || "الأول الابتدائي",
+            gender,
+            neighborhood: neighborhoodRaw || NAJRAN_NEIGHBORHOODS[0],
+            busNumber: busNumber || undefined,
+            paidAmount,
+            totalAmount,
+            missingFields: isComplete ? undefined : missingReasons,
+          } satisfies BulkStudentRowInput,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
   }, [rawRows, mapping]);
 
-  const validRows = useMemo(
-    () => parsedPreview.filter((r) => r.valid).map((r) => r.payload),
+  const completeCount = useMemo(
+    () => parsedPreview.filter((r) => r.isComplete).length,
     [parsedPreview]
   );
-  const invalidCount = parsedPreview.length - validRows.length;
+  const incompleteCount = parsedPreview.length - completeCount;
 
   const handleConfirmImport = () => {
-    if (!validRows.length) return;
-    const count = onImportValidRows(validRows);
+    const rowsToImport = parsedPreview.map((r) => r.payload);
+    if (!rowsToImport.length) return;
+    const result = onImportValidRows(rowsToImport);
     setImportSuccess(
-      `تم اعتماد واستيراد ${count} طالب بنجاح وإضافتهم إلى المشتركين المقبولين.`
+      `تمت معالجة ${
+        result.approvedCount + result.pendingCount
+      } سجل: (${result.approvedCount}) تم اعتمادهم مباشرة، و(${
+        result.pendingCount
+      }) انتقلوا إلى قائمة «قيد الاعتماد» لاستكمال نواقصهم والتواصل مع أولياء أمورهم.`
     );
     setRawRows([]);
     setHeaders([]);
@@ -311,10 +365,10 @@ export function SmartStudentImporter({
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
           <h2 className="text-base font-bold text-[#0A192F]">
-            المستورد الذكي لقوائم الطلاب (Excel / CSV)
+            المستورد الذكي لقوائم الطلاب السابقين (Excel / CSV)
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            يتعرف تلقائياً على الأعمدة بأي ترتيب أو مسمى (اسم، طالب، ولي، جوال، صف، حي، باص) ويعرض معاينة قبل الاعتماد.
+            يقرأ المبالغ المدفوعة مسبقاً تلقائياً، ويقبل الصفوف المكتملة فوراً بينما ينقل الصفوف الناقصة إلى «قيد الاعتماد» مع تحديد النواقص.
           </p>
         </div>
 
@@ -364,12 +418,12 @@ export function SmartStudentImporter({
                 معاينة الملف: {fileName}
               </p>
               <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px]">
-                <span className="font-bold text-[#1B5DA6] tabular-nums">
-                  صفوف صالحة للاستيراد: {validRows.length}
+                <span className="font-bold text-emerald-700 tabular-nums">
+                  مكتمل (قبول مباشر): {completeCount}
                 </span>
-                {invalidCount > 0 && (
+                {incompleteCount > 0 && (
                   <span className="font-bold text-[#E85D2A] tabular-nums">
-                    صفوف تنقصها حقول أساسية (سيتم تخطيها): {invalidCount}
+                    ناقص بيانات (يذهب لقيد الاعتماد): {incompleteCount}
                   </span>
                 )}
               </div>
@@ -388,7 +442,7 @@ export function SmartStudentImporter({
             <p className="mb-2 text-[11px] font-bold text-slate-600">
               تطابق الأعمدة المكتشف تلقائياً (يمكنك التعديل يدوياً عند الحاجة):
             </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               {(Object.keys(FIELD_LABELS) as FieldKey[]).map((key) => (
                 <div key={key}>
                   <label className="block text-[10px] font-semibold text-slate-500">
@@ -418,44 +472,50 @@ export function SmartStudentImporter({
               <thead className="sticky top-0 bg-[#F8FAFC] border-b border-slate-200 text-slate-500">
                 <tr>
                   <th className="px-3 py-2 font-semibold">#</th>
-                  <th className="px-3 py-2 font-semibold">الطالب</th>
-                  <th className="px-3 py-2 font-semibold">ولي الأمر</th>
+                  <th className="px-3 py-2 font-semibold">الطالب وولي الأمر</th>
                   <th className="px-3 py-2 font-semibold">الجوال</th>
-                  <th className="px-3 py-2 font-semibold">الصف والحي</th>
-                  <th className="px-3 py-2 font-semibold">الحالة</th>
+                  <th className="px-3 py-2 font-semibold">المدفوع</th>
+                  <th className="px-3 py-2 font-semibold">المسار التلقائي</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {parsedPreview.slice(0, 50).map((item) => (
                   <tr
                     key={item.rowNumber}
-                    className={item.valid ? "" : "bg-[#FFF3EE]/70"}
+                    className={item.isComplete ? "" : "bg-[#FFF3EE]/70"}
                   >
                     <td className="px-3 py-2 tabular-nums text-slate-500">
                       {item.rowNumber}
                     </td>
-                    <td className="px-3 py-2 font-bold text-[#0A192F]">
-                      {item.payload.studentName || "—"}
-                    </td>
-                    <td className="px-3 py-2 text-slate-600">
-                      {item.payload.parentName}
+                    <td className="px-3 py-2">
+                      <p className="font-bold text-[#0A192F]">
+                        {item.payload.studentName}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {item.payload.parentName} • {item.payload.grade} •{" "}
+                        {item.payload.neighborhood}
+                      </p>
                     </td>
                     <td className="px-3 py-2 tabular-nums text-[#0A192F]" dir="ltr">
                       {item.payload.primaryPhone || "—"}
                     </td>
-                    <td className="px-3 py-2 text-slate-600">
-                      {item.payload.grade} • {item.payload.neighborhood}
+                    <td className="px-3 py-2 tabular-nums font-bold text-[#1B5DA6]">
+                      {typeof item.payload.paidAmount === "number"
+                        ? `${item.payload.paidAmount} ر.س`
+                        : "تلقائي"}
                     </td>
                     <td className="px-3 py-2">
-                      {item.valid ? (
+                      {item.isComplete ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
                           <CheckCircle2 className="h-3 w-3" />
-                          <span>جاهز</span>
+                          <span>مقبول مباشر</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[10px] font-bold text-[#E85D2A]">
                           <AlertTriangle className="h-3 w-3" />
-                          <span>ينقص: {item.missingReasons.join("، ")}</span>
+                          <span>
+                            قيد الاعتماد — ينقص: {item.missingReasons.join("، ")}
+                          </span>
                         </span>
                       )}
                     </td>
@@ -475,11 +535,11 @@ export function SmartStudentImporter({
             </button>
             <button
               type="button"
-              disabled={validRows.length === 0}
+              disabled={parsedPreview.length === 0}
               onClick={handleConfirmImport}
               className="rounded-full bg-[#E85D2A] px-5 py-2 text-xs font-bold text-white hover:bg-[#D14B1A] disabled:opacity-40"
             >
-              اعتماد واستيراد الطلاب الصالحين ({validRows.length})
+              اعتماد واستيراد القائمة ({parsedPreview.length} سجل)
             </button>
           </div>
         </div>
