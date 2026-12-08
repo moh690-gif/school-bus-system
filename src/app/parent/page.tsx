@@ -573,7 +573,7 @@ function ParentPortalInner() {
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-slate-600">
-                        {stu.grade} — شعبة {stu.section}
+                        {stu.grade}
                       </p>
                     </div>
 
