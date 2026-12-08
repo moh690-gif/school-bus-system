@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  BellRing,
   Check,
   Eye,
   Lock,
@@ -44,6 +45,20 @@ const STATUS_LABEL_MAP: Record<DriverBoardingStatus, string> = {
   departed_school: "تم الخروج من المدرسة",
   delivered_home: "تم التوصيل للبيت",
 };
+
+function formatNowArabic(): string {
+  try {
+    return new Date().toLocaleString("ar-SA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return new Date().toISOString().slice(0, 16).replace("T", " ");
+  }
+}
 
 function DriverFieldInner() {
   const {
@@ -313,8 +328,9 @@ function DriverFieldInner() {
       </div>
 
       {statusFeedback && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800">
-          {statusFeedback}
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800">
+          <BellRing className="h-4 w-4 shrink-0 text-emerald-700" />
+          <span>{statusFeedback}</span>
         </div>
       )}
 
@@ -463,7 +479,7 @@ function DriverFieldInner() {
                 {/* 4 Trip Stages */}
                 <div className="border-t border-slate-100 pt-3">
                   <p className="mb-2 text-[11px] font-bold text-slate-500">
-                    تحديث حالة الرحلة اليومية:
+                    تحديث حالة الرحلة اليومية (يرسل إشعاراً فورياً لولي الأمر):
                   </p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {TRIP_STAGE_STEPS.map((stage, idx) => {
@@ -475,15 +491,22 @@ function DriverFieldInner() {
                           type="button"
                           onClick={() => {
                             const nextStatus = isCurrent ? "waiting" : stage.status;
+                            const stamp = formatNowArabic();
                             updateDriverStudentStatus(
                               sub.id,
                               st.id,
-                              nextStatus
+                              nextStatus,
+                              {
+                                notifyParent: true,
+                                updatedAt: stamp,
+                                busNumber: selectedBus?.busNumber,
+                                driverName: selectedBus?.driverName,
+                              }
                             );
                             setStatusFeedback(
-                              `تم تحديث حالة (${st.fullName}) إلى: ${STATUS_LABEL_MAP[nextStatus]} ✓`
+                              `تم تحديث حالة (${st.fullName}) إلى: ${STATUS_LABEL_MAP[nextStatus]} وتم إرسال إشعار لولي الأمر (${sub.parentName}) — ${stamp}`
                             );
-                            setTimeout(() => setStatusFeedback(""), 3500);
+                            setTimeout(() => setStatusFeedback(""), 4500);
                           }}
                           className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
                             isCurrent
