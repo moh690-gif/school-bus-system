@@ -1,10 +1,12 @@
 import {
+  BankAccount,
   BusInfo,
   InstallmentRequest,
   InstitutionalSettings,
   LocationChangeRequest,
   PackageTier,
   ParentNotification,
+  PaymentMethodConfig,
   SiteContentConfig,
 } from "@/types/transport";
 
@@ -41,12 +43,81 @@ export const NAJRAN_NEIGHBORHOODS: string[] = [
   "أحياء نجران الأخرى",
 ];
 
+export const INITIAL_BANK_ACCOUNTS: BankAccount[] = [
+  {
+    id: "bank-rajhi",
+    bankName: "مصرف الراجحي",
+    accountHolder: "مدارس الإبداع في التطوير للنقل التعليمي",
+    accountNumber: "608010167519",
+    iban: "SA0380000000608010167519",
+    active: true,
+  },
+  {
+    id: "bank-snb",
+    bankName: "البنك الأهلي السعودي (SNB)",
+    accountHolder: "مدارس الإبداع في التطوير للنقل التعليمي",
+    accountNumber: "100000000000",
+    iban: "SA0010000000000000000000",
+    active: true,
+  },
+];
+
+export const INITIAL_PAYMENT_METHODS: PaymentMethodConfig[] = [
+  {
+    id: "bank_transfer",
+    label: "تحويل بنكي (جميع البنوك)",
+    description: "اختر البنك المناسب وحوّل المبلغ مع إرفاق صورة الإيصال.",
+    requiresReceipt: true,
+    active: true,
+  },
+  {
+    id: "apple_pay",
+    label: "Apple Pay",
+    description: "الدفع السريع عبر Apple Pay (إرفاق إيصال العملية بعد السداد).",
+    details: "رابط الدفع أو رقم الحساب المخصص لـ Apple Pay",
+    requiresReceipt: true,
+    active: true,
+  },
+  {
+    id: "mada",
+    label: "بطاقة مدى / فيزا / ماستركارد",
+    description: "السداد عبر نقاط البيع أو رابط الدفع الإلكتروني ببطاقة مدى.",
+    details: "متاح السداد عبر جهاز مدى بمقر المدرسة أو رابط الفاتورة",
+    requiresReceipt: true,
+    active: true,
+  },
+  {
+    id: "stc_pay",
+    label: "STC Pay",
+    description: "تحويل فوري عبر محفظة STC Pay مع إرفاق لقطة التحويل.",
+    details: "رقم محفظة STC Pay: 0500000002",
+    requiresReceipt: true,
+    active: true,
+  },
+  {
+    id: "cash_48h",
+    label: "سداد نقدي (كاش) خلال 48 ساعة",
+    description: "يُحجز المقعد مؤقتاً لمدة 48 ساعة لحين السداد لدى صندوق المحاسبة.",
+    requiresReceipt: false,
+    active: true,
+  },
+  {
+    id: "deferred_end_month",
+    label: "سداد مؤجل (موعد السداد يوم 27)",
+    description: "تُجدول الدفعة في سجل المحاسبة وتُراجع من المدير والمحاسب.",
+    requiresReceipt: false,
+    active: true,
+  },
+];
+
 export const INSTITUTIONAL_SETTINGS: InstitutionalSettings = {
   schoolName: "مدارس الإبداع في التطوير (CDS)",
   platformName: "منظومة النقل المدرسي الذكي",
   bankName: "مصرف الراجحي",
   accountHolder: "مدارس الإبداع في التطوير للنقل التعليمي",
   iban: "SA0380000000608010167519",
+  bankAccounts: INITIAL_BANK_ACCOUNTS,
+  paymentMethods: INITIAL_PAYMENT_METHODS,
   fleetSupervisorName: "إدارة الحركة والنقل",
   fleetSupervisorPhone: "0500000001",
   accountingPhone: "0500000002",
