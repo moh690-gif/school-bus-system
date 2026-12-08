@@ -21,6 +21,7 @@ import { useSchoolBus } from "@/context/SchoolBusContext";
 import { NAJRAN_NEIGHBORHOODS, SCHOOL_GRADES } from "@/data/seedData";
 import { BillingCycle, PaymentMethod, Subscription } from "@/types/transport";
 import { compressImageFile } from "@/lib/imageCompression";
+import { getNext27thRiyadhISO } from "@/lib/dateTime";
 import {
   isValidSaudiPhone,
   normalizeSaudiPhone,
@@ -95,10 +96,11 @@ function SubscribeContent() {
   // Step 4 & Promo Code
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>("bank_transfer");
+  const [declaredTransferInput, setDeclaredTransferInput] = useState("");
   const [receiptImageUrl, setReceiptImageUrl] = useState("");
   const [receiptFileInfo, setReceiptFileInfo] = useState("");
   const [receiptCompressing, setReceiptCompressing] = useState(false);
-  const [deferredDate, setDeferredDate] = useState("2026-12-28");
+  const [deferredDate, setDeferredDate] = useState(() => getNext27thRiyadhISO());
   const [deferredReason, setDeferredReason] = useState("");
 
   const [promoInput, setPromoInput] = useState("");
@@ -131,6 +133,16 @@ function SubscribeContent() {
     students.length,
     appliedPromoCode
   );
+
+  const parsedDeclaredTransfer =
+    paymentMethod === "bank_transfer" && declaredTransferInput.trim() !== ""
+      ? Math.max(0, Math.min(pricing.totalAmount, Number(declaredTransferInput) || 0))
+      : pricing.totalAmount;
+  const estimatedRemainingAfterTransfer =
+    paymentMethod === "bank_transfer"
+      ? Math.max(0, pricing.totalAmount - parsedDeclaredTransfer)
+      : pricing.totalAmount;
+  const next27thLabel = getNext27thRiyadhISO();
 
   const handleApplyPromoCode = () => {
     setPromoMessage(null);
@@ -260,6 +272,13 @@ function SubscribeContent() {
       return;
     }
 
+    const declaredAmt =
+      paymentMethod === "bank_transfer"
+        ? declaredTransferInput.trim() !== ""
+          ? Number(declaredTransferInput)
+          : pricing.totalAmount
+        : undefined;
+
     const created = addSubscription({
       parentName: sanitizeText(parentName, 120),
       primaryPhone: normalizeSaudiPhone(primaryPhone),
@@ -274,6 +293,7 @@ function SubscribeContent() {
       packageId: selectedPkg?.id ?? "",
       billingCycle,
       paymentMethod,
+      declaredTransferAmount: declaredAmt,
       receiptImageUrl: paymentMethod === "bank_transfer" ? receiptImageUrl : undefined,
       deferredDate:
         paymentMethod === "deferred_end_month" ? deferredDate : undefined,
@@ -319,13 +339,11 @@ function SubscribeContent() {
                 {submittedSub.students.length}
               </span>
             </div>
-            {submittedSub.promoCode && (
+            {typeof submittedSub.declaredTransferAmount === "number" && (
               <div className="flex items-center justify-between px-4 py-3 text-sm">
-                <span className="text-slate-500">
-                  كوبون الخصم ({submittedSub.promoCode})
-                </span>
-                <span className="font-semibold text-emerald-700 tabular-nums">
-                  - {(submittedSub.promoDiscountAmount ?? 0).toLocaleString("en-US")} ر.س
+                <span className="text-slate-500">المبلغ المحوّل المصرّح به</span>
+                <span className="font-bold text-[#1B5DA6] tabular-nums">
+                  {submittedSub.declaredTransferAmount.toLocaleString("en-US")} ر.س
                 </span>
               </div>
             )}
@@ -333,6 +351,12 @@ function SubscribeContent() {
               <span className="text-slate-500">الإجمالي النهائي</span>
               <span className="font-bold text-[#E85D2A] tabular-nums">
                 {submittedSub.totalAmount.toLocaleString("en-US")} ر.س
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-3 text-sm">
+              <span className="text-slate-500">موعد الاستحقاق القادم</span>
+              <span className="font-semibold text-[#0A192F] tabular-nums">
+                {submittedSub.nextInstallmentDate}
               </span>
             </div>
           </div>
@@ -827,10 +851,10 @@ function SubscribeContent() {
                     />
                     <div className="flex-1">
                       <p className="text-sm font-bold text-[#0A192F]">
-                        تحويل بنكي (الآيبان المعتمد + إرفاق الإيصال)
+                        تحويل بنكي (الآيبان المعتمد + تحديد المبلغ المحوّل وإرفاق الإيصال)
                       </p>
                       <p className="mt-0.5 text-xs text-slate-600">
-                        تفعيل سريع للاشتراك بعد مطابقة إيصال التحويل من قسم المحاسبة.
+                        اكتب المبلغ الذي حوّلته بالضبط ليُسجل كمدفوع ويُحسب المتبقي تلقائياً (ويستحق المتبقي يوم 27).
                       </p>
                     </div>
                   </label>
@@ -863,7 +887,7 @@ function SubscribeContent() {
                     />
                     <div className="flex-1">
                       <p className="text-sm font-bold text-[#0A192F]">
-                        سداد مؤجل لنهاية الشهر (يتطلب تحديد التاريخ والسبب)
+                        سداد مؤجل (موعد السداد الأساسي يوم 27 من الشهر)
                       </p>
                       <p className="mt-0.5 text-xs text-slate-600">
                         تجدول الدفعة في سجل المحاسبة وتُراجع من المدير والمحاسب.
@@ -903,6 +927,49 @@ function SubscribeContent() {
                           </>
                         )}
                       </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-bold text-[#0A192F]">
+                          كم حوّلت فعلياً؟ (المبلغ المحوّل بالريال)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={pricing.totalAmount}
+                          value={declaredTransferInput}
+                          onChange={(e) => setDeclaredTransferInput(e.target.value)}
+                          placeholder={`الافتراضي الكامل: ${pricing.totalAmount} ر.س`}
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold tabular-nums text-[#1B5DA6] focus:border-[#1B5DA6] focus:outline-none"
+                        />
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          اتركه فارغاً إذا حوّلت كامل المبلغ، أو اكتب المبلغ الجزئي الذي حوّلته.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col justify-center rounded-xl bg-[#F8FAFC] p-3 text-xs space-y-1.5">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">المحوّل المسجل:</span>
+                          <span className="font-bold text-[#1B5DA6] tabular-nums">
+                            {parsedDeclaredTransfer.toLocaleString("en-US")} ر.س
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">المتبقي بعد الاعتماد:</span>
+                          <span className="font-bold text-[#E85D2A] tabular-nums">
+                            {estimatedRemainingAfterTransfer.toLocaleString("en-US")} ر.س
+                          </span>
+                        </div>
+                        {estimatedRemainingAfterTransfer > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">موعد سداد المتبقي:</span>
+                            <span className="font-semibold text-[#0A192F] tabular-nums">
+                              {next27thLabel}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -952,7 +1019,7 @@ function SubscribeContent() {
                   <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700">
-                        تاريخ السداد المتوقع
+                        تاريخ السداد المتوقع (الجدولة الافتراضية: 27 الشهر)
                       </label>
                       <input
                         type="date"
@@ -969,7 +1036,7 @@ function SubscribeContent() {
                         type="text"
                         value={deferredReason}
                         onChange={(e) => setDeferredReason(e.target.value)}
-                        placeholder="مثال: موعد صرف الراتب في نهاية الشهر"
+                        placeholder="مثال: موعد السداد يوم 27 من الشهر"
                         className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
                       />
                     </div>
@@ -1075,6 +1142,12 @@ function SubscribeContent() {
                 <span className="font-bold text-[#0A192F]">الإجمالي المطلوب</span>
                 <span className="text-xl font-bold text-[#E85D2A] tabular-nums">
                   {pricing.totalAmount.toLocaleString("en-US")} ر.س
+                </span>
+              </div>
+              <div className="flex items-center justify-between pt-2.5 text-xs">
+                <span className="text-slate-500">موعد سداد الأقساط</span>
+                <span className="font-bold text-[#1B5DA6] tabular-nums">
+                  يوم 27 ({next27thLabel})
                 </span>
               </div>
             </div>
