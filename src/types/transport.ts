@@ -68,7 +68,6 @@ export interface StudentRecord {
   id: string;
   fullName: string;
   grade: string;
-  section: string;
   gender: "ذكر" | "أنثى";
   busId?: string;
   dailyAbsence: AbsenceType;
