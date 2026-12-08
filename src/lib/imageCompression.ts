@@ -71,7 +71,8 @@ function estimateDataUrlBytes(dataUrl: string): number {
 
 /**
  * Compresses an uploaded image in-browser using HTML5 Canvas to WebP/JPEG
- * with max dimension 1000px, default quality 0.7, and <= 200KB target size.
+ * with max dimension 640px, default quality 0.62, and <= 45KB target size
+ * to keep Firestore documents well below the 1MB limit.
  */
 export async function compressImageFile(
   file: File,
@@ -82,13 +83,13 @@ export async function compressImageFile(
     throw new Error(check.error);
   }
 
-  const maxDimension = options.maxDimension ?? 1000;
-  const initialQuality = options.quality ?? 0.7;
-  const maxBytes = options.maxBytes ?? 200 * 1024;
+  const maxDimension = options.maxDimension ?? 640;
+  const initialQuality = options.quality ?? 0.62;
+  const maxBytes = options.maxBytes ?? 45 * 1024;
 
   const img = await loadImageElement(file);
-  const srcWidth = img.naturalWidth || img.width || 800;
-  const srcHeight = img.naturalHeight || img.height || 600;
+  const srcWidth = img.naturalWidth || img.width || 640;
+  const srcHeight = img.naturalHeight || img.height || 480;
 
   let scale = 1;
   const largest = Math.max(srcWidth, srcHeight);
@@ -113,7 +114,6 @@ export async function compressImageFile(
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(img, 0, 0, w, h);
     const url = canvas.toDataURL(mime, q);
-    // Some browsers fall back to image/png if image/webp is unsupported
     const actualFormat: "image/webp" | "image/jpeg" = url.startsWith("data:image/webp")
       ? "image/webp"
       : "image/jpeg";
@@ -129,20 +129,20 @@ export async function compressImageFile(
   let chosen = renderAt(targetW, targetH, "image/webp", initialQuality);
   let bytes = estimateDataUrlBytes(chosen.url);
 
-  // Step down quality if over 200KB
-  const qualitySteps = [0.6, 0.5, 0.42, 0.35];
+  // Step down quality if over 45KB
+  const qualitySteps = [0.52, 0.44, 0.36, 0.3];
   for (const q of qualitySteps) {
     if (bytes <= maxBytes) break;
     chosen = renderAt(targetW, targetH, chosen.format, q);
     bytes = estimateDataUrlBytes(chosen.url);
   }
 
-  // Final dimension scale-down if still above 200KB
+  // Final dimension scale-down if still above 45KB
   if (bytes > maxBytes) {
-    const shrinkFactor = Math.max(0.55, Math.sqrt(maxBytes / bytes) * 0.92);
-    targetW = Math.max(320, Math.round(targetW * shrinkFactor));
-    targetH = Math.max(240, Math.round(targetH * shrinkFactor));
-    chosen = renderAt(targetW, targetH, "image/jpeg", 0.55);
+    const shrinkFactor = Math.max(0.5, Math.sqrt(maxBytes / bytes) * 0.9);
+    targetW = Math.max(280, Math.round(targetW * shrinkFactor));
+    targetH = Math.max(210, Math.round(targetH * shrinkFactor));
+    chosen = renderAt(targetW, targetH, "image/jpeg", 0.45);
     bytes = estimateDataUrlBytes(chosen.url);
   }
 
