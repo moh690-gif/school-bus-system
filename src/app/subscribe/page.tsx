@@ -56,8 +56,8 @@ function SubscribeContent() {
     packages,
     settings,
     siteContent,
-    validateCoupon,
     calculatePricing,
+    validatePromoCode,
     addSubscription,
   } = useSchoolBus();
   const activePackages = packages.filter((p) => p.active);
@@ -93,7 +93,7 @@ function SubscribeContent() {
   const [doorCompressing, setDoorCompressing] = useState(false);
   const [addressNotes, setAddressNotes] = useState("");
 
-  // Step 4 & Promo Coupon
+  // Step 4 & Promo Code
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>("bank_transfer");
   const [receiptImageUrl, setReceiptImageUrl] = useState("");
@@ -102,10 +102,12 @@ function SubscribeContent() {
   const [deferredDate, setDeferredDate] = useState("2026-12-28");
   const [deferredReason, setDeferredReason] = useState("");
 
-  const [couponInput, setCouponInput] = useState("");
-  const [appliedCouponCode, setAppliedCouponCode] = useState("");
-  const [couponFeedback, setCouponFeedback] = useState<{
-    type: "ok" | "err";
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | undefined>(
+    undefined
+  );
+  const [promoMessage, setPromoMessage] = useState<{
+    type: "success" | "error";
     text: string;
   } | null>(null);
 
@@ -128,28 +130,32 @@ function SubscribeContent() {
     selectedPkg?.id ?? "",
     billingCycle,
     students.length,
-    appliedCouponCode
+    appliedPromoCode
   );
 
-  const handleApplyCoupon = () => {
-    const check = validateCoupon(couponInput);
-    if (!check.valid) {
-      setAppliedCouponCode("");
-      setCouponFeedback({ type: "err", text: check.error });
+  const handleApplyPromoCode = () => {
+    setPromoMessage(null);
+    const check = validatePromoCode(promoInput);
+    if (!check.valid || !check.promo) {
+      setAppliedPromoCode(undefined);
+      setPromoMessage({
+        type: "error",
+        text: check.error || "كود الخصم غير صالح.",
+      });
       return;
     }
-    setAppliedCouponCode(check.coupon.code);
-    setCouponInput(check.coupon.code);
-    setCouponFeedback({
-      type: "ok",
-      text: `تم تفعيل الكوبون (${check.coupon.code}) بخصم ${check.coupon.discountPercent}% بنجاح.`,
+    setAppliedPromoCode(check.promo.code);
+    setPromoInput(check.promo.code);
+    setPromoMessage({
+      type: "success",
+      text: `تم تفعيل كود الخصم (${check.promo.code}) بنسبة ${check.promo.discountPercent}% بنجاح.`,
     });
   };
 
-  const handleRemoveCoupon = () => {
-    setAppliedCouponCode("");
-    setCouponInput("");
-    setCouponFeedback(null);
+  const handleRemovePromoCode = () => {
+    setAppliedPromoCode(undefined);
+    setPromoInput("");
+    setPromoMessage(null);
   };
 
   const handleCompressedImageUpload = async (
@@ -255,16 +261,6 @@ function SubscribeContent() {
       return;
     }
 
-    if (appliedCouponCode) {
-      const recheck = validateCoupon(appliedCouponCode);
-      if (!recheck.valid) {
-        setAppliedCouponCode("");
-        setCouponFeedback({ type: "err", text: recheck.error });
-        setFormError(recheck.error);
-        return;
-      }
-    }
-
     const created = addSubscription({
       parentName: sanitizeText(parentName, 120),
       primaryPhone: normalizeSaudiPhone(primaryPhone),
@@ -286,7 +282,7 @@ function SubscribeContent() {
         paymentMethod === "deferred_end_month"
           ? sanitizeText(deferredReason, 180)
           : undefined,
-      couponCode: appliedCouponCode || undefined,
+      promoCode: pricing.appliedPromoCode,
       students,
     });
 
@@ -324,13 +320,13 @@ function SubscribeContent() {
                 {submittedSub.students.length}
               </span>
             </div>
-            {submittedSub.couponCode && (
+            {submittedSub.promoCode && (
               <div className="flex items-center justify-between px-4 py-3 text-sm">
                 <span className="text-slate-500">
-                  كوبون الخصم ({submittedSub.couponCode})
+                  كوبون الخصم ({submittedSub.promoCode})
                 </span>
                 <span className="font-semibold text-emerald-700 tabular-nums">
-                  - {(submittedSub.couponDiscountAmount ?? 0).toLocaleString("en-US")} ر.س
+                  - {(submittedSub.promoDiscountAmount ?? 0).toLocaleString("en-US")} ر.س
                 </span>
               </div>
             )}
@@ -776,56 +772,67 @@ function SubscribeContent() {
               >
                 <div className="border-b border-slate-200 pb-3">
                   <h2 className="text-lg font-bold text-[#0A192F]">
-                    الخطوة 04: السداد وكوبون الخصم وتأكيد الطلب
+                    الخطوة 04: كوبون الخصم ووسيلة السداد وتأكيد الطلب
                   </h2>
                 </div>
 
-                {/* Promo Coupon Box right at checkout */}
+                {/* Promo Code Box inside Payment Step */}
                 <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 space-y-2.5">
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-[#0A192F]">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#0A192F]">
                     <Tag className="h-3.5 w-3.5 text-[#E85D2A]" />
-                    <span>لديك كوبون خصم؟ (اختياري)</span>
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={couponInput}
-                      onChange={(e) =>
-                        setCouponInput(e.target.value.toUpperCase())
-                      }
-                      disabled={Boolean(appliedCouponCode)}
-                      placeholder="أدخل رمز الكوبون هنا..."
-                      className="flex-1 min-w-[180px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-right text-sm font-bold uppercase tracking-wider text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none disabled:bg-slate-100"
-                    />
-                    {appliedCouponCode ? (
-                      <button
-                        type="button"
-                        onClick={handleRemoveCoupon}
-                        className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-white px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        <span>إزالة الكوبون</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleApplyCoupon}
-                        className="rounded-full bg-[#1B5DA6] px-5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#0A192F]"
-                      >
-                        تطبيق الخصم
-                      </button>
-                    )}
+                    <span>لديك كوبون خصم؟ أدخله هنا لاعتماد الخصم قبل السداد</span>
                   </div>
-                  {couponFeedback && (
+
+                  {!appliedPromoCode ? (
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={promoInput}
+                        onChange={(e) =>
+                          setPromoInput(e.target.value.toUpperCase())
+                        }
+                        placeholder="أدخل رمز الكوبون (مثال: CDS10)"
+                        className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-right text-xs font-bold uppercase tracking-wider text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleApplyPromoCode}
+                        className="rounded-xl bg-[#1B5DA6] px-5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#0A192F]"
+                      >
+                        تطبيق الكود
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5">
+                      <div className="flex items-center gap-2 text-xs font-bold text-emerald-800">
+                        <Check className="h-4 w-4 text-emerald-600" />
+                        <span>
+                          الكوبون المفعّل: {appliedPromoCode} (خصم{" "}
+                          {pricing.promoDiscountAmount.toLocaleString("en-US")}{" "}
+                          ر.س)
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRemovePromoCode}
+                        className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-red-700 border border-red-200 hover:bg-red-50"
+                      >
+                        <X className="h-3 w-3" />
+                        <span>إزالة</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {promoMessage && (
                     <p
                       className={`text-xs font-semibold ${
-                        couponFeedback.type === "ok"
+                        promoMessage.type === "success"
                           ? "text-emerald-700"
                           : "text-red-700"
                       }`}
                     >
-                      {couponFeedback.text}
+                      {promoMessage.text}
                     </p>
                   )}
                 </div>
@@ -1038,7 +1045,7 @@ function SubscribeContent() {
           </div>
         </form>
 
-        {/* Side Financial Summary + Safety + WhatsApp Support */}
+        {/* Side Financial Summary + Promo Code + Safety + WhatsApp Support */}
         <aside className="space-y-4 lg:col-span-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
@@ -1075,13 +1082,13 @@ function SubscribeContent() {
                   - {pricing.siblingDiscountAmount.toLocaleString("en-US")} ر.س
                 </span>
               </div>
-              {pricing.couponDiscountAmount > 0 && pricing.appliedCouponCode && (
+              {pricing.appliedPromoCode && (
                 <div className="flex items-center justify-between py-2.5">
                   <span className="text-emerald-700 font-medium">
-                    كوبون ({pricing.appliedCouponCode})
+                    خصم الكوبون ({pricing.appliedPromoCode})
                   </span>
                   <span className="font-bold text-emerald-700 tabular-nums">
-                    - {pricing.couponDiscountAmount.toLocaleString("en-US")} ر.س
+                    - {pricing.promoDiscountAmount.toLocaleString("en-US")} ر.س
                   </span>
                 </div>
               )}
@@ -1091,6 +1098,56 @@ function SubscribeContent() {
                   {pricing.totalAmount.toLocaleString("en-US")} ر.س
                 </span>
               </div>
+            </div>
+
+            {/* Quick Promo Code Input inside Summary Card */}
+            <div className="mt-4 border-t border-slate-200 pt-4 space-y-2">
+              <label className="block text-xs font-bold text-slate-700">
+                كوبون خصم
+              </label>
+              {!appliedPromoCode ? (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={promoInput}
+                    onChange={(e) =>
+                      setPromoInput(e.target.value.toUpperCase())
+                    }
+                    placeholder="أدخل الكود"
+                    className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-right text-xs font-bold uppercase text-[#0A192F] focus:border-[#1B5DA6] focus:bg-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyPromoCode}
+                    className="shrink-0 rounded-xl bg-[#111827] px-4 py-2 text-xs font-bold text-white hover:bg-[#1B5DA6]"
+                  >
+                    تطبيق
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
+                  <span>{appliedPromoCode}</span>
+                  <button
+                    type="button"
+                    onClick={handleRemovePromoCode}
+                    className="text-red-600 hover:underline"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              )}
+              {promoMessage && (
+                <p
+                  className={`text-[11px] font-semibold ${
+                    promoMessage.type === "success"
+                      ? "text-emerald-700"
+                      : "text-red-700"
+                  }`}
+                >
+                  {promoMessage.text}
+                </p>
+              )}
             </div>
           </div>
 
