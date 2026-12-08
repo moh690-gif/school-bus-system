@@ -70,21 +70,6 @@ export const DRIVER_AUTH_KEY = "cds_driver_auth_v2";
 
 export type AuthRole = "parent" | "general_manager" | "accountant" | "driver";
 
-export interface DriverStatusMeta {
-  notifyParent?: boolean;
-  updatedAt?: string;
-  busNumber?: string;
-  driverName?: string;
-}
-
-const DRIVER_STATUS_LABELS: Record<DriverBoardingStatus, string> = {
-  waiting: "في انتظار الحافلة",
-  boarded_bus: "تم ركوب الباص",
-  arrived_school: "تم وصول المدرسة",
-  departed_school: "تم الخروج من المدرسة",
-  delivered_home: "تم التوصيل للبيت",
-};
-
 export interface ParentAuthSession {
   role: "parent";
   parentId: string;
@@ -303,8 +288,7 @@ interface SchoolBusContextValue {
   updateDriverStudentStatus: (
     subscriptionId: string,
     studentId: string,
-    status: DriverBoardingStatus,
-    meta?: DriverStatusMeta
+    status: DriverBoardingStatus
   ) => void;
   updateParentPhones: (
     subscriptionId: string,
@@ -458,6 +442,7 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
+// Strict Tab-Isolated Session Storage (prevents cross-tab & cross-role mixing)
 function readSessionAuth<T>(key: string): T | null {
   try {
     const raw = window.sessionStorage.getItem(key);
@@ -485,6 +470,7 @@ function clearAllSessionAuthKeys() {
     window.sessionStorage.removeItem(PARENT_AUTH_KEY);
     window.sessionStorage.removeItem(ADMIN_AUTH_KEY);
     window.sessionStorage.removeItem(DRIVER_AUTH_KEY);
+    // Clean legacy localStorage keys to stop old mixed sessions
     window.localStorage.removeItem("cds_parent_auth");
     window.localStorage.removeItem("cds_admin_auth");
     window.localStorage.removeItem("cds_driver_auth");
@@ -513,6 +499,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
+      // Remove legacy localStorage sessions on first load
       window.localStorage.removeItem("cds_parent_auth");
       window.localStorage.removeItem("cds_admin_auth");
       window.localStorage.removeItem("cds_driver_auth");
@@ -521,6 +508,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       const a = readSessionAuth<AdminAuthSession>(ADMIN_AUTH_KEY);
       const d = readSessionAuth<DriverAuthSession>(DRIVER_AUTH_KEY);
 
+      // Enforce single active role per tab
       if (a && (a.role === "general_manager" || a.role === "accountant")) {
         setAdminAuth(a);
         setParentAuth(null);
@@ -621,6 +609,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Automatic 27th-of-the-Month Installment Reminder Engine
   useEffect(() => {
     if (!isHydrated || auto27thProcessedRef.current) return;
     const todayISO = getRiyadhDateISO();
@@ -701,6 +690,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
   const persistSingleSubscription = useCallback((sub: Subscription) => {
     const cleanSub = stripUndefinedDeep(sub);
+    // Optimistic UI update — instant feedback for user
     setSubscriptions((prev) => {
       const exists = prev.some((s) => s.id === cleanSub.id);
       const updated = exists
@@ -723,6 +713,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
   const clearStorageWarning = useCallback(() => setStorageWarning(null), []);
 
+  // Bank Accounts & Payment Methods CRUD
   const addBankAccount = useCallback(
     (bank: Omit<BankAccount, "id">) => {
       const newBank: BankAccount = {
@@ -1732,16 +1723,12 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
     (
       subscriptionId: string,
       studentId: string,
-      status: DriverBoardingStatus,
-      meta?: DriverStatusMeta
+      status: DriverBoardingStatus
     ) => {
       const target = subsRef.current.find((s) => s.id === subscriptionId);
       if (!target) return;
 
-      const targetStudent = target.students.find((st) => st.id === studentId);
-      const timeLabel = meta?.updatedAt || formatRiyadhTime();
-      const nowIso = new Date().toISOString();
-
+      const timeLabel = formatRiyadhTime();
       persistSingleSubscription({
         ...target,
         students: target.students.map((stu) =>
@@ -1750,28 +1737,8 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
             : stu
         ),
       });
-
-      if (meta?.notifyParent && targetStudent) {
-        const statusText = DRIVER_STATUS_LABELS[status] ?? status;
-        const notif: ParentNotification = {
-          id: `notif-drv-${Date.now()}-${studentId}`,
-          subscriptionId: target.id,
-          type: "trip",
-          title: `تحديث رحلة الطالب: ${targetStudent.fullName}`,
-          message: `${statusText}${
-            meta.busNumber ? ` — الحافلة ${meta.busNumber}` : ""
-          }${meta.driverName ? ` (${meta.driverName})` : ""} — الساعة ${timeLabel}`,
-          createdAt: nowIso,
-          read: false,
-        };
-
-        commitCoreUpdate((prev) => ({
-          ...prev,
-          parentNotifications: [notif, ...prev.parentNotifications],
-        }));
-      }
     },
-    [commitCoreUpdate, persistSingleSubscription]
+    [persistSingleSubscription]
   );
 
   const updateParentPhones = useCallback(
@@ -1990,6 +1957,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  // Strict Single-Role Authentication (clears other roles immediately)
   const authenticateParent = useCallback(
     (username: string, password: string): Subscription | null => {
       const cleanUser = sanitizeText(username, 80).toLowerCase();
