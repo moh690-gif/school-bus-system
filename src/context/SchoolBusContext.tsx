@@ -9,6 +9,8 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { doc, onSnapshot, setDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import {
   AbsenceType,
   AdminRole,
@@ -47,11 +49,12 @@ import {
   sanitizeText,
 } from "@/lib/security";
 
-const STORAGE_KEY = "cds_school_bus_state_v5";
+const FIRESTORE_COLLECTION = "cds_system";
+const FIRESTORE_DOC_ID = "main_state";
+const STORAGE_BACKUP_KEY = "cds_school_bus_state_v5";
 export const PARENT_AUTH_KEY = "cds_parent_auth";
 export const ADMIN_AUTH_KEY = "cds_admin_auth";
 export const DRIVER_AUTH_KEY = "cds_driver_auth";
-const SYNC_CHANNEL_NAME = "cds_school_bus_sync";
 
 export type AuthRole = "parent" | "general_manager" | "accountant" | "driver";
 
@@ -281,10 +284,11 @@ function migrateLegacyImagePath(url?: string): string {
   return LEGACY_WEBP_MAP[url] ?? url;
 }
 
-function parsePersistedData(raw: string | null): PersistedDataState | null {
-  if (!raw) return null;
+function normalizePersistedData(
+  parsed: Partial<PersistedDataState> | null | undefined
+): PersistedDataState | null {
+  if (!parsed || typeof parsed !== "object") return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<PersistedDataState>;
     const rawSite = parsed.siteContent
       ? {
           ...INITIAL_SITE_CONTENT,
@@ -297,21 +301,27 @@ function parsePersistedData(raw: string | null): PersistedDataState | null {
     const siteContent: SiteContentConfig = {
       ...rawSite,
       ctaBackgroundImage: migrateLegacyImagePath(rawSite.ctaBackgroundImage),
-      heroSlides: rawSite.heroSlides.map((s) => ({
-        ...s,
-        image: migrateLegacyImagePath(s.image),
-      })),
-      photoCards: rawSite.photoCards.map((c) => ({
-        ...c,
-        image: migrateLegacyImagePath(c.image),
-      })),
+      heroSlides: (rawSite.heroSlides ?? INITIAL_SITE_CONTENT.heroSlides).map(
+        (s) => ({
+          ...s,
+          image: migrateLegacyImagePath(s.image),
+        })
+      ),
+      photoCards: (rawSite.photoCards ?? INITIAL_SITE_CONTENT.photoCards).map(
+        (c) => ({
+          ...c,
+          image: migrateLegacyImagePath(c.image),
+        })
+      ),
       servicePillars: (rawSite.servicePillars ?? []).map((p) => ({
         ...p,
         image: migrateLegacyImagePath(p.image),
       })),
     };
     const subscriptions = (
-      parsed.subscriptions?.length ? parsed.subscriptions : INITIAL_SUBSCRIPTIONS
+      Array.isArray(parsed.subscriptions)
+        ? parsed.subscriptions
+        : INITIAL_SUBSCRIPTIONS
     ).map((sub) => ({
       ...sub,
       doorImageUrl: migrateLegacyImagePath(sub.doorImageUrl),
@@ -350,6 +360,22 @@ function parsePersistedData(raw: string | null): PersistedDataState | null {
   }
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        result[k] = stripUndefinedDeep(v);
+      }
+    }
+    return result as T;
+  }
+  return value;
+}
+
 function readIsolatedAuth<T>(key: string): T | null {
   try {
     const raw = window.localStorage.getItem(key);
@@ -383,53 +409,67 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
   const [isHydrated, setIsHydrated] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
-  const channelRef = useRef<BroadcastChannel | null>(null);
 
-  // One-time hydration + cross-tab storage & BroadcastChannel listeners
   useEffect(() => {
     try {
-      const savedData = parsePersistedData(window.localStorage.getItem(STORAGE_KEY));
-      if (savedData) {
-        setState(savedData);
-        stateRef.current = savedData;
+      const localRaw = window.localStorage.getItem(STORAGE_BACKUP_KEY);
+      if (localRaw) {
+        const localParsed = normalizePersistedData(
+          JSON.parse(localRaw) as Partial<PersistedDataState>
+        );
+        if (localParsed) {
+          setState(localParsed);
+          stateRef.current = localParsed;
+        }
       }
       setParentAuth(readIsolatedAuth<ParentAuthSession>(PARENT_AUTH_KEY));
       setAdminAuth(readIsolatedAuth<AdminAuthSession>(ADMIN_AUTH_KEY));
       setDriverAuth(readIsolatedAuth<DriverAuthSession>(DRIVER_AUTH_KEY));
     } catch {
       // Fallback to default seed
-    } finally {
-      setIsHydrated(true);
     }
 
-    if (typeof BroadcastChannel !== "undefined") {
-      try {
-        const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
-        ch.onmessage = (ev: MessageEvent) => {
-          const payload = ev.data as { type?: string; state?: PersistedDataState };
-          if (
-            payload?.type === "DATA_SYNC" &&
-            payload.state &&
-            payload.state.revision > stateRef.current.revision
-          ) {
-            stateRef.current = payload.state;
-            setState(payload.state);
+    const docRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
+
+    const unsubscribe = onSnapshot(
+      docRef,
+      (snapshot) => {
+        if (snapshot.exists()) {
+          const remoteData = normalizePersistedData(
+            snapshot.data() as Partial<PersistedDataState>
+          );
+          if (remoteData) {
+            stateRef.current = remoteData;
+            setState(remoteData);
+            try {
+              window.localStorage.setItem(
+                STORAGE_BACKUP_KEY,
+                JSON.stringify(remoteData)
+              );
+            } catch {
+              // Ignore local cache quota limits
+            }
           }
-        };
-        channelRef.current = ch;
-      } catch {
-        // BroadcastChannel optional
+        } else {
+          const initialSeed = stripUndefinedDeep(getDefaultDataState());
+          setDoc(docRef, initialSeed).catch(() => {
+            // Will retry on next mutation if offline
+          });
+        }
+        setStorageWarning(null);
+        setIsHydrated(true);
+      },
+      (error) => {
+        console.error("Firestore sync error:", error);
+        setStorageWarning(
+          "تعذر الاتصال الفوري بالسحابة، يتم العرض من النسخة المؤقتة حالياً."
+        );
+        setIsHydrated(true);
       }
-    }
+    );
 
     const onStorage = (ev: StorageEvent) => {
-      if (ev.key === STORAGE_KEY && ev.newValue) {
-        const parsed = parsePersistedData(ev.newValue);
-        if (parsed && parsed.revision > stateRef.current.revision) {
-          stateRef.current = parsed;
-          setState(parsed);
-        }
-      } else if (ev.key === PARENT_AUTH_KEY) {
+      if (ev.key === PARENT_AUTH_KEY) {
         setParentAuth(readIsolatedAuth<ParentAuthSession>(PARENT_AUTH_KEY));
       } else if (ev.key === ADMIN_AUTH_KEY) {
         setAdminAuth(readIsolatedAuth<AdminAuthSession>(ADMIN_AUTH_KEY));
@@ -440,62 +480,42 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
     window.addEventListener("storage", onStorage);
     return () => {
+      unsubscribe();
       window.removeEventListener("storage", onStorage);
-      if (channelRef.current) {
-        channelRef.current.close();
-        channelRef.current = null;
-      }
     };
   }, []);
 
-  /**
-   * Optimistic-concurrency state commit:
-   * Reads latest localStorage revision if another tab wrote ahead of our local ref,
-   * applies the updater cleanly, increments revision, persists, and broadcasts.
-   */
   const commitDataUpdate = useCallback(
     (updater: (prev: PersistedDataState) => PersistedDataState) => {
-      let base = stateRef.current;
-      if (typeof window !== "undefined") {
-        try {
-          const latestInStorage = parsePersistedData(
-            window.localStorage.getItem(STORAGE_KEY)
-          );
-          if (latestInStorage && latestInStorage.revision > base.revision) {
-            base = latestInStorage;
-          }
-        } catch {
-          // Proceed with in-memory state
-        }
-      }
-
+      const base = stateRef.current;
       const nextWithoutRev = updater(base);
-      const next: PersistedDataState = {
+      const next: PersistedDataState = stripUndefinedDeep({
         ...nextWithoutRev,
         revision: base.revision + 1,
-      };
+      });
 
       stateRef.current = next;
       setState(next);
 
       if (typeof window !== "undefined") {
         try {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-          setStorageWarning(null);
+          window.localStorage.setItem(STORAGE_BACKUP_KEY, JSON.stringify(next));
         } catch {
-          setStorageWarning(
-            "مساحة التخزين المحلية ممتلئة تقريباً. يرجى تقليل حجم أو عدد الصور المحفوظة."
-          );
+          // Ignore local backup quota limits
         }
       }
 
-      if (channelRef.current) {
-        try {
-          channelRef.current.postMessage({ type: "DATA_SYNC", state: next });
-        } catch {
-          // Ignore broadcast error
-        }
-      }
+      const docRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
+      setDoc(docRef, next)
+        .then(() => {
+          setStorageWarning(null);
+        })
+        .catch((err) => {
+          console.error("Failed to save to Firestore:", err);
+          setStorageWarning(
+            "تعذر حفظ التحديث في السحابة (تأكد من الاتصال بالإنترنت أو حجم الصور المرفقة)."
+          );
+        });
     },
     []
   );
@@ -1547,23 +1567,21 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetDemoData = useCallback(() => {
-    const fresh = getDefaultDataState();
+    const fresh = stripUndefinedDeep(getDefaultDataState());
     fresh.revision = stateRef.current.revision + 1;
     stateRef.current = fresh;
     setState(fresh);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-      setStorageWarning(null);
+      window.localStorage.setItem(STORAGE_BACKUP_KEY, JSON.stringify(fresh));
     } catch {
       // ignore
     }
-    if (channelRef.current) {
-      try {
-        channelRef.current.postMessage({ type: "DATA_SYNC", state: fresh });
-      } catch {
-        // ignore
-      }
-    }
+    const docRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
+    setDoc(docRef, fresh)
+      .then(() => setStorageWarning(null))
+      .catch(() => {
+        setStorageWarning("تعذر إعادة ضبط البيانات السحابية، تحقق من الاتصال.");
+      });
   }, []);
 
   const activeParentId = parentAuth?.parentId ?? null;
