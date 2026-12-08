@@ -115,6 +115,7 @@ export interface Subscription {
   createdAt: string;
   status: SubscriptionStatus;
   rejectionReason?: string;
+  missingFields?: string[];
   parentName: string;
   primaryPhone: string;
   emergencyPhone?: string;
@@ -126,6 +127,7 @@ export interface Subscription {
   packageId: string;
   billingCycle: BillingCycle;
   paymentMethod: PaymentMethod;
+  declaredTransferAmount?: number;
   receiptImageUrl?: string;
   receiptVerified?: boolean;
   cashDeadline?: string;
@@ -141,6 +143,7 @@ export interface Subscription {
   paidAmount: number;
   remainingAmount: number;
   nextInstallmentDate: string;
+  last27thReminderMonth?: string;
   paymentHistory: PaymentRecord[];
   students: StudentRecord[];
 }
