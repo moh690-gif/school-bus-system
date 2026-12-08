@@ -22,7 +22,6 @@ export interface ImportedStudentPayload {
   primaryPhone: string;
   studentName: string;
   grade: string;
-  section: string;
   gender: "ذكر" | "أنثى";
   neighborhood: string;
   busNumber?: string;
@@ -37,7 +36,6 @@ type FieldKey =
   | "parentName"
   | "primaryPhone"
   | "grade"
-  | "section"
   | "gender"
   | "neighborhood"
   | "busNumber";
@@ -47,7 +45,6 @@ const FIELD_LABELS: Record<FieldKey, string> = {
   parentName: "اسم ولي الأمر",
   primaryPhone: "رقم الجوال (أساسي)",
   grade: "الصف الدراسي",
-  section: "الشعبة",
   gender: "الجنس",
   neighborhood: "الحي / الموقع",
   busNumber: "رقم الباص",
@@ -70,7 +67,6 @@ function detectColumnMapping(headers: string[]): Record<FieldKey, string> {
     parentName: "",
     primaryPhone: "",
     grade: "",
-    section: "",
     gender: "",
     neighborhood: "",
     busNumber: "",
@@ -118,7 +114,6 @@ function detectColumnMapping(headers: string[]): Record<FieldKey, string> {
     "tel",
   ]);
   mapping.grade = pickByKeywords(["صف", "مرحله", "الصف", "grade", "level", "class"]);
-  mapping.section = pickByKeywords(["شعبه", "فصل", "section", "division"]);
   mapping.gender = pickByKeywords(["جنس", "نوع", "gender", "sex"]);
   mapping.neighborhood = pickByKeywords([
     "حي",
@@ -146,7 +141,6 @@ export function SmartStudentImporter({
     parentName: "",
     primaryPhone: "",
     grade: "",
-    section: "",
     gender: "",
     neighborhood: "",
     busNumber: "",
@@ -159,9 +153,9 @@ export function SmartStudentImporter({
     const csvContent =
       "\uFEFF" +
       [
-        "ولي الأمر,الجوال,اسم الطالب,الصف,الشعبة,الجنس,الحي,الباص",
-        "عبدالله فهد الدوسري,0501234567,سلمان عبدالله فهد الدوسري,الرابع الابتدائي,أ,ذكر,حي الفهد,باص 9",
-        "نورة سعد القحطاني,0557654321,ريم سعد القحطاني,KG2 (كي جي تو),ب,أنثى,حي العريسة,باص 4",
+        "ولي الأمر,الجوال,اسم الطالب,الصف,الجنس,الحي,الباص",
+        "عبدالله فهد الدوسري,0501234567,سلمان عبدالله فهد الدوسري,الرابع الابتدائي,ذكر,حي الفهد,باص 1",
+        "نورة سعد القحطاني,0557654321,ريم سعد القحطاني,KG2 (كي جي تو),أنثى,حي العريسة,باص 2",
       ].join("\n");
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -253,7 +247,6 @@ export function SmartStudentImporter({
         sanitizeText(readField("parentName"), 120) || "ولي أمر مستورد";
       const grade =
         sanitizeText(readField("grade"), 60) || "الأول الابتدائي";
-      const section = sanitizeText(readField("section"), 20) || "أ";
       const genderRaw = readField("gender");
       const gender: "ذكر" | "أنثى" =
         genderRaw.includes("أنثى") ||
@@ -264,7 +257,7 @@ export function SmartStudentImporter({
           : "ذكر";
       const neighborhood =
         sanitizeText(readField("neighborhood"), 80) || NAJRAN_NEIGHBORHOODS[0];
-      const busNumber = sanitizeText(readField("busNumber"), 30) || "باص 9";
+      const busNumber = sanitizeText(readField("busNumber"), 30);
 
       const missingReasons: string[] = [];
       if (!studentName) missingReasons.push("اسم الطالب");
@@ -281,10 +274,9 @@ export function SmartStudentImporter({
           primaryPhone: normalizedPhone,
           studentName,
           grade,
-          section,
           gender,
           neighborhood,
-          busNumber,
+          busNumber: busNumber || undefined,
         } satisfies ImportedStudentPayload,
       };
     });
@@ -392,7 +384,6 @@ export function SmartStudentImporter({
             </button>
           </div>
 
-          {/* Interactive Smart Column Mapping */}
           <div>
             <p className="mb-2 text-[11px] font-bold text-slate-600">
               تطابق الأعمدة المكتشف تلقائياً (يمكنك التعديل يدوياً عند الحاجة):
@@ -422,7 +413,6 @@ export function SmartStudentImporter({
             </div>
           </div>
 
-          {/* Smart Preview Table */}
           <div className="max-h-72 overflow-auto rounded-xl border border-slate-200 bg-white">
             <table className="w-full text-right text-xs">
               <thead className="sticky top-0 bg-[#F8FAFC] border-b border-slate-200 text-slate-500">
