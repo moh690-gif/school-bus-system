@@ -21,12 +21,31 @@ html {
   scroll-behavior: smooth;
 }
 
+html[dir="ltr"] {
+  direction: ltr;
+}
+
 body {
   background-color: var(--bg-studio);
   color: var(--ink-dark);
   font-family: var(--font-ibm-arabic), "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
   text-align: right;
   overflow-x: hidden;
+}
+
+html[dir="ltr"] body {
+  direction: ltr;
+  text-align: left;
+  font-family: var(--font-ibm-arabic), system-ui, -apple-system, sans-serif;
+}
+
+html[dir="ltr"] .text-right {
+  text-align: left !important;
+}
+
+html[dir="ltr"] .lucide-arrow-left,
+html[dir="ltr"] .lucide-chevron-left {
+  transform: scaleX(-1);
 }
 
 .tabular-nums {
@@ -95,6 +114,11 @@ body {
   border-radius: 1rem;
   border: 1px solid #E2E8F0;
   box-shadow: 0 10px 25px rgba(17, 24, 39, 0.08);
+}
+
+html[dir="ltr"] .leaflet-popup-content-wrapper {
+  direction: ltr;
+  text-align: left;
 }
 
 ::-webkit-scrollbar {
