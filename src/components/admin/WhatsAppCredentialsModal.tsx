@@ -20,6 +20,12 @@ export function WhatsAppCredentialsModal({
 
   if (!subscription) return null;
 
+  const siteOrigin =
+    typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : "https://school-bus-system-red.vercel.app";
+  const parentPortalUrl = `${siteOrigin}/parent`;
+
   const assignedBuses = subscription.students
     .map((stu) => {
       const bus = buses.find((b) => b.id === stu.busId);
@@ -33,21 +39,32 @@ export function WhatsAppCredentialsModal({
 
   const message = `السلام عليكم ورحمة الله وبركاته
 الأخ الكريم / ${subscription.parentName}
-تم اعتماد اشتراككم في منظومة النقل المدرسي لمدارس الإبداع في التطوير (CDS) بنجاح (المرجع: ${subscription.referenceCode}).
 
-بيانات الدخول لبوابة ولي الأمر:
+*«أمان أبنائكم يبدأ من باب المنزل.. راحة بالكم في كل رحلة»*
+يسرّنا إبلاغكم باعتماد اشتراككم في *منظومة النقل المدرسي الذكي لمدارس الإبداع في التطوير (CDS)* بنجاح (رقم المرجع: ${subscription.referenceCode}).
+
+🌐 *رابط الدخول المباشر لبوابة ولي الأمر:*
+${parentPortalUrl}
+
+🔐 *بيانات الدخول الخاصة بحسابكم:*
 • اسم المستخدم: ${subscription.username}
 • كلمة المرور: ${subscription.password}
 
-توزيع الأبناء والحافلات:
+✨ *ماذا تقدم لكم بوابة ولي الأمر الإلكترونية؟*
+• إبلاغ السائق فوراً بغياب الطالب (ذهاب / عودة / يوم كامل) بضغطة زر.
+• الاطلاع على الكشف المالي التفصيلي وسداد الأقساط ورفع الإيصالات إلكترونياً.
+• متابعة بيانات الحافلة والتواصل المباشر مع السائق أو تحديث موقع المنزل.
+
+🚌 *توزيع الأبناء والحافلات المعتمدة:*
 ${assignedBuses}
 
-ملاحظات مالية:
-• الإجمالي: ${subscription.totalAmount} ر.س
-• المدفوع: ${subscription.paidAmount} ر.س
-• المتبقي: ${subscription.remainingAmount} ر.س
+💳 *الملخص المالي:*
+• الإجمالي: ${subscription.totalAmount.toLocaleString("en-US")} ر.س
+• المدفوع: ${subscription.paidAmount.toLocaleString("en-US")} ر.س
+• المتبقي: ${subscription.remainingAmount.toLocaleString("en-US")} ر.س
+• موعد استحقاق القسط القادم: ${subscription.nextInstallmentDate}
 
-نسعد بخدمتكم ونتمنى لأبنائكم رحلة آمنة ومنضبطة.`;
+نسعد بخدمتكم دائماً، ونتمنى لأبنائكم عاماً دراسياً حافلاً بالنجاح والسلامة.`;
 
   const cleanPhone = subscription.primaryPhone.replace(/\D/g, "");
   const intlPhone = cleanPhone.startsWith("05")
@@ -120,7 +137,7 @@ ${assignedBuses}
 
           <textarea
             readOnly
-            rows={9}
+            rows={11}
             value={message}
             className="mt-4 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs leading-relaxed text-slate-800 focus:outline-none"
           />
