@@ -8,8 +8,10 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   Check,
   Copy,
+  CreditCard,
   MessageCircle,
   Plus,
   Tag,
@@ -56,17 +58,22 @@ function SubscribeContent() {
   const {
     packages,
     settings,
+    bankAccounts,
+    paymentMethods,
     siteContent,
     calculatePricing,
     validatePromoCode,
     addSubscription,
   } = useSchoolBus();
+
   const activePackages = packages.filter((p) => p.active);
+  const activeBanks = bankAccounts.filter((b) => b.active);
+  const activePaymentMethods = paymentMethods.filter((m) => m.active);
 
   const [step, setStep] = useState(0);
   const [submittedSub, setSubmittedSub] = useState<Subscription | null>(null);
   const [formError, setFormError] = useState("");
-  const [ibanCopied, setIbanCopied] = useState(false);
+  const [copiedBankId, setCopiedBankId] = useState<string | null>(null);
 
   // Step 1
   const [parentName, setParentName] = useState("");
@@ -94,8 +101,12 @@ function SubscribeContent() {
   const [addressNotes, setAddressNotes] = useState("");
 
   // Step 4 & Promo Code
-  const [paymentMethod, setPaymentMethod] =
-    useState<PaymentMethod>("bank_transfer");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    activePaymentMethods[0]?.id ?? "bank_transfer"
+  );
+  const [selectedBankId, setSelectedBankId] = useState<string>(
+    activeBanks[0]?.id ?? ""
+  );
   const [declaredTransferInput, setDeclaredTransferInput] = useState("");
   const [receiptImageUrl, setReceiptImageUrl] = useState("");
   const [receiptFileInfo, setReceiptFileInfo] = useState("");
@@ -125,8 +136,31 @@ function SubscribeContent() {
     }
   }, [searchParams, activePackages, packageId]);
 
+  useEffect(() => {
+    if (
+      activePaymentMethods.length > 0 &&
+      !activePaymentMethods.some((m) => m.id === paymentMethod)
+    ) {
+      setPaymentMethod(activePaymentMethods[0].id);
+    }
+  }, [activePaymentMethods, paymentMethod]);
+
+  useEffect(() => {
+    if (
+      activeBanks.length > 0 &&
+      !activeBanks.some((b) => b.id === selectedBankId)
+    ) {
+      setSelectedBankId(activeBanks[0].id);
+    }
+  }, [activeBanks, selectedBankId]);
+
   const selectedPkg =
     activePackages.find((p) => p.id === packageId) ?? activePackages[0];
+  const selectedMethodConfig =
+    activePaymentMethods.find((m) => m.id === paymentMethod) ??
+    activePaymentMethods[0];
+  const isElectronicMethod = Boolean(selectedMethodConfig?.requiresReceipt);
+
   const pricing = calculatePricing(
     selectedPkg?.id ?? "",
     billingCycle,
@@ -135,13 +169,15 @@ function SubscribeContent() {
   );
 
   const parsedDeclaredTransfer =
-    paymentMethod === "bank_transfer" && declaredTransferInput.trim() !== ""
-      ? Math.max(0, Math.min(pricing.totalAmount, Number(declaredTransferInput) || 0))
+    isElectronicMethod && declaredTransferInput.trim() !== ""
+      ? Math.max(
+          0,
+          Math.min(pricing.totalAmount, Number(declaredTransferInput) || 0)
+        )
       : pricing.totalAmount;
-  const estimatedRemainingAfterTransfer =
-    paymentMethod === "bank_transfer"
-      ? Math.max(0, pricing.totalAmount - parsedDeclaredTransfer)
-      : pricing.totalAmount;
+  const estimatedRemainingAfterTransfer = isElectronicMethod
+    ? Math.max(0, pricing.totalAmount - parsedDeclaredTransfer)
+    : pricing.totalAmount;
   const next27thLabel = getNext27thRiyadhISO();
 
   const handleApplyPromoCode = () => {
@@ -204,10 +240,10 @@ function SubscribeContent() {
     setStudents((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const handleCopyIban = () => {
-    navigator.clipboard.writeText(settings.iban);
-    setIbanCopied(true);
-    setTimeout(() => setIbanCopied(false), 2000);
+  const handleCopyIban = (bankId: string, ibanValue: string) => {
+    navigator.clipboard?.writeText(ibanValue).catch(() => {});
+    setCopiedBankId(bankId);
+    setTimeout(() => setCopiedBankId(null), 2000);
   };
 
   const validateAndNext = () => {
@@ -232,7 +268,8 @@ function SubscribeContent() {
     }
     if (step === 1) {
       const invalidWordCount = students.some(
-        (s) => sanitizeText(s.fullName, 120).split(/\s+/).filter(Boolean).length < 4
+        (s) =>
+          sanitizeText(s.fullName, 120).split(/\s+/).filter(Boolean).length < 4
       );
       if (invalidWordCount) {
         setFormError(
@@ -272,12 +309,11 @@ function SubscribeContent() {
       return;
     }
 
-    const declaredAmt =
-      paymentMethod === "bank_transfer"
-        ? declaredTransferInput.trim() !== ""
-          ? Number(declaredTransferInput)
-          : pricing.totalAmount
-        : undefined;
+    const declaredAmt = isElectronicMethod
+      ? declaredTransferInput.trim() !== ""
+        ? Number(declaredTransferInput)
+        : pricing.totalAmount
+      : undefined;
 
     const created = addSubscription({
       parentName: sanitizeText(parentName, 120),
@@ -293,8 +329,10 @@ function SubscribeContent() {
       packageId: selectedPkg?.id ?? "",
       billingCycle,
       paymentMethod,
+      selectedBankId:
+        paymentMethod === "bank_transfer" ? selectedBankId : undefined,
       declaredTransferAmount: declaredAmt,
-      receiptImageUrl: paymentMethod === "bank_transfer" ? receiptImageUrl : undefined,
+      receiptImageUrl: isElectronicMethod ? receiptImageUrl : undefined,
       deferredDate:
         paymentMethod === "deferred_end_month" ? deferredDate : undefined,
       deferredReason:
@@ -341,9 +379,10 @@ function SubscribeContent() {
             </div>
             {typeof submittedSub.declaredTransferAmount === "number" && (
               <div className="flex items-center justify-between px-4 py-3 text-sm">
-                <span className="text-slate-500">المبلغ المحوّل المصرّح به</span>
+                <span className="text-slate-500">المبلغ المدفوع المصرّح به</span>
                 <span className="font-bold text-[#1B5DA6] tabular-nums">
-                  {submittedSub.declaredTransferAmount.toLocaleString("en-US")} ر.س
+                  {submittedSub.declaredTransferAmount.toLocaleString("en-US")}{" "}
+                  ر.س
                 </span>
               </div>
             )}
@@ -840,130 +879,188 @@ function SubscribeContent() {
                   )}
                 </div>
 
-                <div className="divide-y divide-slate-200 rounded-xl border border-slate-200">
-                  <label className="flex cursor-pointer items-start gap-3 p-4 hover:bg-[#F8FAFC]">
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      checked={paymentMethod === "bank_transfer"}
-                      onChange={() => setPaymentMethod("bank_transfer")}
-                      className="mt-1 h-4 w-4 accent-[#1B5DA6]"
-                    />
-                    <div className="flex-1">
-                      <p className="text-sm font-bold text-[#0A192F]">
-                        تحويل بنكي (الآيبان المعتمد + تحديد المبلغ المحوّل وإرفاق الإيصال)
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-600">
-                        اكتب المبلغ الذي حوّلته بالضبط ليُسجل كمدفوع ويُحسب المتبقي تلقائياً (ويستحق المتبقي يوم 27).
-                      </p>
-                    </div>
-                  </label>
-
-                  <label className="flex cursor-pointer items-start gap-3 p-4 hover:bg-[#F8FAFC]">
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      checked={paymentMethod === "cash_48h"}
-                      onChange={() => setPaymentMethod("cash_48h")}
-                      className="mt-1 h-4 w-4 accent-[#1B5DA6]"
-                    />
-                    <div className="flex-1">
-                      <p className="text-sm font-bold text-[#0A192F]">
-                        سداد نقدي (كاش) في مقر المدرسة خلال 48 ساعة
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-600">
-                        يُحجز المقعد مؤقتاً لمدة 48 ساعة لحين السداد لدى صندوق المحاسبة.
-                      </p>
-                    </div>
-                  </label>
-
-                  <label className="flex cursor-pointer items-start gap-3 p-4 hover:bg-[#F8FAFC]">
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      checked={paymentMethod === "deferred_end_month"}
-                      onChange={() => setPaymentMethod("deferred_end_month")}
-                      className="mt-1 h-4 w-4 accent-[#1B5DA6]"
-                    />
-                    <div className="flex-1">
-                      <p className="text-sm font-bold text-[#0A192F]">
-                        سداد مؤجل (موعد السداد الأساسي يوم 27 من الشهر)
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-600">
-                        تجدول الدفعة في سجل المحاسبة وتُراجع من المدير والمحاسب.
-                      </p>
-                    </div>
-                  </label>
+                {/* Dynamic Admin-Managed Payment Methods */}
+                <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 overflow-hidden">
+                  {activePaymentMethods.map((method) => {
+                    const checked = paymentMethod === method.id;
+                    return (
+                      <label
+                        key={method.id}
+                        className={`flex cursor-pointer items-start gap-3 p-4 transition-colors ${
+                          checked ? "bg-[#EFF6FF]/60" : "hover:bg-[#F8FAFC]"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="paymentMethod"
+                          checked={checked}
+                          onChange={() => setPaymentMethod(method.id)}
+                          className="mt-1 h-4 w-4 accent-[#1B5DA6]"
+                        />
+                        <div className="flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-bold text-[#0A192F]">
+                              {method.label}
+                            </p>
+                            {method.id === "apple_pay" && (
+                              <span className="rounded-full bg-[#111827] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                                Apple Pay
+                              </span>
+                            )}
+                            {method.id === "mada" && (
+                              <span className="rounded-full bg-[#1B5DA6] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                                مدى / Visa
+                              </span>
+                            )}
+                            {method.id === "stc_pay" && (
+                              <span className="rounded-full bg-purple-700 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                                STC Pay
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-600">
+                            {method.description}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
 
-                {paymentMethod === "bank_transfer" && (
+                {/* Bank Accounts Selector + Electronic Payment Details & Receipt Upload */}
+                {isElectronicMethod && (
                   <div className="space-y-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                      <div>
-                        <p className="text-xs text-slate-500">
-                          {settings.bankName} — {settings.accountHolder}
-                        </p>
-                        <p
-                          dir="ltr"
-                          className="mt-1 text-sm font-bold text-[#0A192F] tabular-nums"
-                        >
-                          {settings.iban}
-                        </p>
+                    {paymentMethod === "bank_transfer" ? (
+                      <div className="space-y-3 border-b border-slate-200 pb-4">
+                        <div className="flex items-center gap-2 text-xs font-bold text-[#0A192F]">
+                          <Building2 className="h-4 w-4 text-[#1B5DA6]" />
+                          <span>اختر البنك المناسب وانسخ الآيبان للتحويل:</span>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {activeBanks.map((bank) => {
+                            const isSelected = selectedBankId === bank.id;
+                            return (
+                              <div
+                                key={bank.id}
+                                onClick={() => setSelectedBankId(bank.id)}
+                                className={`cursor-pointer rounded-xl border p-3.5 transition-colors space-y-2 ${
+                                  isSelected
+                                    ? "border-[#1B5DA6] bg-white shadow-xs"
+                                    : "border-slate-200 bg-white/70 hover:border-slate-300"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-extrabold text-[#0A192F]">
+                                    {bank.bankName}
+                                  </span>
+                                  {isSelected && (
+                                    <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-bold text-[#1B5DA6]">
+                                      مختار
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-slate-600">
+                                  {bank.accountHolder}
+                                </p>
+                                {bank.accountNumber && (
+                                  <p className="text-[11px] text-slate-500 tabular-nums">
+                                    رقم الحساب: {bank.accountNumber}
+                                  </p>
+                                )}
+                                <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8FAFC] px-2.5 py-2">
+                                  <span
+                                    dir="ltr"
+                                    className="font-mono text-[11px] font-bold text-[#1B5DA6] break-all"
+                                  >
+                                    {bank.iban}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCopyIban(bank.id, bank.iban);
+                                    }}
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[10px] font-bold text-[#0A192F] hover:border-[#1B5DA6]"
+                                  >
+                                    {copiedBankId === bank.id ? (
+                                      <>
+                                        <Check className="h-3 w-3 text-emerald-600" />
+                                        <span>نُسخ</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3 w-3 text-[#1B5DA6]" />
+                                        <span>نسخ</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleCopyIban}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
-                      >
-                        {ibanCopied ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                            <span>تم نسخ الآيبان</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                            <span>نسخ الآيبان</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
+                    ) : (
+                      selectedMethodConfig?.details && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-[#1B5DA6]/30 bg-white p-3.5">
+                          <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-[#1B5DA6]" />
+                          <div className="text-xs space-y-1">
+                            <p className="font-bold text-[#0A192F]">
+                              تعليمات السداد عبر {selectedMethodConfig.label}:
+                            </p>
+                            <p className="text-slate-700 leading-relaxed">
+                              {selectedMethodConfig.details}
+                            </p>
+                          </div>
+                        </div>
+                      )
+                    )}
 
                     <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2">
                       <div>
                         <label className="block text-xs font-bold text-[#0A192F]">
-                          كم حوّلت فعلياً؟ (المبلغ المحوّل بالريال)
+                          كم دفعت / حوّلت فعلياً؟ (بالريال)
                         </label>
                         <input
                           type="number"
                           min={0}
                           max={pricing.totalAmount}
                           value={declaredTransferInput}
-                          onChange={(e) => setDeclaredTransferInput(e.target.value)}
+                          onChange={(e) =>
+                            setDeclaredTransferInput(e.target.value)
+                          }
                           placeholder={`الافتراضي الكامل: ${pricing.totalAmount} ر.س`}
                           className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold tabular-nums text-[#1B5DA6] focus:border-[#1B5DA6] focus:outline-none"
                         />
                         <p className="mt-1 text-[11px] text-slate-500">
-                          اتركه فارغاً إذا حوّلت كامل المبلغ، أو اكتب المبلغ الجزئي الذي حوّلته.
+                          اتركه فارغاً إذا سددت كامل المبلغ، أو اكتب المبلغ الجزئي الذي حوّلته.
                         </p>
                       </div>
 
                       <div className="flex flex-col justify-center rounded-xl bg-[#F8FAFC] p-3 text-xs space-y-1.5">
                         <div className="flex justify-between">
-                          <span className="text-slate-500">المحوّل المسجل:</span>
+                          <span className="text-slate-500">المبلغ المسجل:</span>
                           <span className="font-bold text-[#1B5DA6] tabular-nums">
                             {parsedDeclaredTransfer.toLocaleString("en-US")} ر.س
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-slate-500">المتبقي بعد الاعتماد:</span>
+                          <span className="text-slate-500">
+                            المتبقي بعد الاعتماد:
+                          </span>
                           <span className="font-bold text-[#E85D2A] tabular-nums">
-                            {estimatedRemainingAfterTransfer.toLocaleString("en-US")} ر.س
+                            {estimatedRemainingAfterTransfer.toLocaleString(
+                              "en-US"
+                            )}{" "}
+                            ر.س
                           </span>
                         </div>
                         {estimatedRemainingAfterTransfer > 0 && (
                           <div className="flex justify-between">
-                            <span className="text-slate-500">موعد سداد المتبقي:</span>
+                            <span className="text-slate-500">
+                              موعد سداد المتبقي:
+                            </span>
                             <span className="font-semibold text-[#0A192F] tabular-nums">
                               {next27thLabel}
                             </span>
@@ -975,7 +1072,7 @@ function SubscribeContent() {
                     <div className="flex flex-wrap items-center justify-between gap-4">
                       <div>
                         <p className="text-xs font-semibold text-slate-800">
-                          إرفاق صورة إيصال التحويل البنكي (تُضغط تلقائياً)
+                          إرفاق صورة إيصال السداد / التحويل (تُضغط تلقائياً)
                         </p>
                         <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]">
                           <Upload className="h-3.5 w-3.5 text-[#1B5DA6]" />
@@ -1139,7 +1236,9 @@ function SubscribeContent() {
                 </div>
               )}
               <div className="flex items-center justify-between pt-3.5">
-                <span className="font-bold text-[#0A192F]">الإجمالي المطلوب</span>
+                <span className="font-bold text-[#0A192F]">
+                  الإجمالي المطلوب
+                </span>
                 <span className="text-xl font-bold text-[#E85D2A] tabular-nums">
                   {pricing.totalAmount.toLocaleString("en-US")} ر.س
                 </span>
