@@ -29,7 +29,7 @@ import {
   PackageTier,
   ParentNotification,
   PaymentMethod,
-  PromoCoupon,
+  PromoCode,
   SiteContentConfig,
   StudentRecord,
   Subscription,
@@ -41,7 +41,6 @@ import {
 } from "@/lib/dateTime";
 import {
   INITIAL_BUSES,
-  INITIAL_COUPONS,
   INITIAL_INSTALLMENT_REQUESTS,
   INITIAL_LOCATION_REQUESTS,
   INITIAL_PACKAGES,
@@ -100,7 +99,7 @@ interface CoreConfigState {
   revision: number;
   packages: PackageTier[];
   buses: BusInfo[];
-  coupons: PromoCoupon[];
+  promoCodes: PromoCode[];
   locationRequests: LocationChangeRequest[];
   installmentRequests: InstallmentRequest[];
   parentNotifications: ParentNotification[];
@@ -124,7 +123,7 @@ export interface NewSubscriptionInput {
   receiptImageUrl?: string;
   deferredDate?: string;
   deferredReason?: string;
-  couponCode?: string;
+  promoCode?: string;
   students: Array<{
     fullName: string;
     grade: string;
@@ -137,8 +136,8 @@ interface PricingBreakdown {
   unitPrice: number;
   baseAmount: number;
   siblingDiscountAmount: number;
-  couponDiscountAmount: number;
-  appliedCouponCode?: string;
+  promoDiscountAmount: number;
+  appliedPromoCode?: string;
   totalAmount: number;
   studentCount: number;
 }
@@ -151,7 +150,7 @@ interface SchoolBusContextValue {
   siteContent: SiteContentConfig;
   packages: PackageTier[];
   buses: BusInfo[];
-  coupons: PromoCoupon[];
+  promoCodes: PromoCode[];
   subscriptions: Subscription[];
   locationRequests: LocationChangeRequest[];
   installmentRequests: InstallmentRequest[];
@@ -186,23 +185,22 @@ interface SchoolBusContextValue {
   ) => void;
   markAllParentNotificationsRead: (subscriptionId: string) => void;
   markNotificationRead: (notificationId: string) => void;
-  validateCoupon: (
-    rawCode: string
-  ) => { valid: true; coupon: PromoCoupon } | { valid: false; error: string };
-  createCoupon: (input: {
+  validatePromoCode: (
+    code: string
+  ) => { valid: boolean; promo?: PromoCode; error?: string };
+  addPromoCode: (input: {
     code: string;
     discountPercent: number;
-    isPermanent: boolean;
     expiresAt?: string;
     maxUses?: number;
   }) => { ok: boolean; error?: string };
-  toggleCouponStatus: (couponId: string) => void;
-  deleteCoupon: (couponId: string) => void;
+  togglePromoCodeActive: (promoId: string) => void;
+  deletePromoCode: (promoId: string) => void;
   calculatePricing: (
     packageId: string,
     billingCycle: BillingCycle,
     studentCount: number,
-    couponCode?: string
+    promoCodeInput?: string
   ) => PricingBreakdown;
   addSubscription: (input: NewSubscriptionInput) => Subscription;
   approveSubscription: (
@@ -283,7 +281,7 @@ const getDefaultCoreState = (): CoreConfigState => ({
   revision: 1,
   packages: INITIAL_PACKAGES,
   buses: INITIAL_BUSES,
-  coupons: INITIAL_COUPONS,
+  promoCodes: [],
   locationRequests: INITIAL_LOCATION_REQUESTS,
   installmentRequests: INITIAL_INSTALLMENT_REQUESTS,
   parentNotifications: INITIAL_PARENT_NOTIFICATIONS,
@@ -346,14 +344,9 @@ function normalizeCoreState(
 
   return {
     revision: typeof parsed.revision === "number" ? parsed.revision : 1,
-    packages: parsed.packages?.length ? parsed.packages : INITIAL_PACKAGES,
+    packages: Array.isArray(parsed.packages) ? parsed.packages : INITIAL_PACKAGES,
     buses: Array.isArray(parsed.buses) ? parsed.buses : INITIAL_BUSES,
-    coupons: Array.isArray(parsed.coupons)
-      ? parsed.coupons.map((c) => ({
-          ...c,
-          usages: Array.isArray(c.usages) ? c.usages : [],
-        }))
-      : INITIAL_COUPONS,
+    promoCodes: Array.isArray(parsed.promoCodes) ? parsed.promoCodes : [],
     locationRequests: (parsed.locationRequests ?? []).map((req) => ({
       ...req,
       newDoorImageUrl: migrateLegacyImagePath(req.newDoorImageUrl),
@@ -573,119 +566,123 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
   const clearStorageWarning = useCallback(() => setStorageWarning(null), []);
 
-  // =========================================================
-  // PROMO COUPONS MANAGEMENT & VALIDATION
-  // =========================================================
-  const validateCoupon = useCallback(
-    (
-      rawCode: string
-    ): { valid: true; coupon: PromoCoupon } | { valid: false; error: string } => {
-      const normalized = sanitizeText(rawCode, 32).toUpperCase().replace(/\s+/g, "");
-      if (!normalized) {
+  // ==========================================
+  // PROMO CODES VALIDATION & MANAGEMENT
+  // ==========================================
+  const validatePromoCode = useCallback(
+    (codeInput: string): { valid: boolean; promo?: PromoCode; error?: string } => {
+      const cleanCode = sanitizeText(codeInput, 40).toUpperCase().replace(/\s+/g, "");
+      if (!cleanCode) {
         return { valid: false, error: "يرجى إدخال رمز الكوبون أولاً." };
       }
-      const found = coreRef.current.coupons.find(
-        (c) => c.code.toUpperCase() === normalized
+
+      const promo = coreRef.current.promoCodes.find(
+        (p) => p.code.trim().toUpperCase() === cleanCode
       );
-      if (!found) {
-        return { valid: false, error: "رمز الكوبون غير صحيح أو غير موجود." };
+      if (!promo) {
+        return { valid: false, error: "كود الخصم المدخل غير صحيح." };
       }
-      if (!found.active) {
-        return { valid: false, error: "هذا الكوبون متوقف حالياً من الإدارة." };
+      if (!promo.active) {
+        return { valid: false, error: "تم إيقاف العمل بهذا الكوبون من قبل الإدارة." };
       }
-      if (!found.isPermanent && found.expiresAt) {
+      if (promo.expiresAt) {
         const today = getRiyadhDateISO();
-        if (today > found.expiresAt) {
-          return { valid: false, error: "انتهت صلاحية هذا الكوبون." };
+        if (today > promo.expiresAt) {
+          return {
+            valid: false,
+            error: `انتهت صلاحية هذا الكوبون بتاريخ ${promo.expiresAt}.`,
+          };
         }
       }
       if (
-        typeof found.maxUses === "number" &&
-        found.maxUses > 0 &&
-        found.usedCount >= found.maxUses
+        typeof promo.maxUses === "number" &&
+        promo.maxUses > 0 &&
+        promo.usedCount >= promo.maxUses
       ) {
         return {
           valid: false,
-          error: "عذراً، اكتمل العدد المسموح لاستخدام هذا الكوبون.",
+          error: "عذراً، اكتمل الحد الأقصى لعدد المستفيدين من هذا الكوبون.",
         };
       }
-      return { valid: true, coupon: found };
+
+      return { valid: true, promo };
     },
     []
   );
 
-  const createCoupon = useCallback(
+  const addPromoCode = useCallback(
     (input: {
       code: string;
       discountPercent: number;
-      isPermanent: boolean;
       expiresAt?: string;
       maxUses?: number;
     }): { ok: boolean; error?: string } => {
-      const cleanCode = sanitizeText(input.code, 32)
+      const cleanCode = sanitizeText(input.code, 40)
         .toUpperCase()
         .replace(/\s+/g, "");
       if (!cleanCode) {
-        return { ok: false, error: "يرجى كتابة رمز الكوبون." };
+        return { ok: false, error: "يرجى إدخال رمز الكوبون." };
       }
-      const pct = Math.round(Number(input.discountPercent));
-      if (!Number.isFinite(pct) || pct < 1 || pct > 100) {
+      const pct = Math.round(Number(input.discountPercent) || 0);
+      if (pct < 1 || pct > 100) {
         return { ok: false, error: "نسبة الخصم يجب أن تكون بين 1% و 100%." };
       }
-      if (!input.isPermanent && !input.expiresAt) {
-        return { ok: false, error: "يرجى تحديد تاريخ انتهاء الكوبون." };
-      }
-      const exists = coreRef.current.coupons.some(
-        (c) => c.code.toUpperCase() === cleanCode
+
+      const exists = coreRef.current.promoCodes.some(
+        (p) => p.code.trim().toUpperCase() === cleanCode
       );
       if (exists) {
-        return { ok: false, error: "يوجد كوبون بنفس الرمز مسبقاً." };
+        return { ok: false, error: "يوجد كوبون مسجل بنفس الرمز مسبقاً." };
       }
 
-      const maxUsesNum =
+      const cleanExpires =
+        input.expiresAt && input.expiresAt.trim()
+          ? sanitizeText(input.expiresAt, 20)
+          : undefined;
+      const cleanMaxUses =
         typeof input.maxUses === "number" && input.maxUses > 0
           ? Math.round(input.maxUses)
           : undefined;
 
-      const newCoupon: PromoCoupon = {
-        id: `cpn-${Date.now()}`,
+      const newPromo: PromoCode = {
+        id: `promo-${Date.now()}`,
         code: cleanCode,
         discountPercent: pct,
-        isPermanent: input.isPermanent,
-        expiresAt: input.isPermanent ? undefined : input.expiresAt,
-        maxUses: maxUsesNum,
+        expiresAt: cleanExpires,
+        maxUses: cleanMaxUses,
         usedCount: 0,
+        usedBy: [],
         active: true,
         createdAt: new Date().toISOString(),
-        usages: [],
       };
 
       commitCoreUpdate((prev) => ({
         ...prev,
-        coupons: [newCoupon, ...prev.coupons],
+        promoCodes: [newPromo, ...prev.promoCodes],
       }));
+
       return { ok: true };
     },
     [commitCoreUpdate]
   );
 
-  const toggleCouponStatus = useCallback(
-    (couponId: string) => {
+  const togglePromoCodeActive = useCallback(
+    (promoId: string) => {
       commitCoreUpdate((prev) => ({
         ...prev,
-        coupons: prev.coupons.map((c) =>
-          c.id === couponId ? { ...c, active: !c.active } : c
+        promoCodes: prev.promoCodes.map((p) =>
+          p.id === promoId ? { ...p, active: !p.active } : p
         ),
       }));
     },
     [commitCoreUpdate]
   );
 
-  const deleteCoupon = useCallback(
-    (couponId: string) => {
+  const deletePromoCode = useCallback(
+    (promoId: string) => {
       commitCoreUpdate((prev) => ({
         ...prev,
-        coupons: prev.coupons.filter((c) => c.id !== couponId),
+        promoCodes: prev.promoCodes.filter((p) => p.id !== promoId),
       }));
     },
     [commitCoreUpdate]
@@ -696,7 +693,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       packageId: string,
       billingCycle: BillingCycle,
       studentCount: number,
-      couponCode?: string
+      promoCodeInput?: string
     ): PricingBreakdown => {
       const pkgs = coreRef.current.packages;
       const pkg = pkgs.find((p) => p.id === packageId) ?? pkgs[0];
@@ -706,7 +703,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           unitPrice: 0,
           baseAmount: 0,
           siblingDiscountAmount: 0,
-          couponDiscountAmount: 0,
+          promoDiscountAmount: 0,
           totalAmount: 0,
           studentCount: count,
         };
@@ -726,31 +723,32 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       );
       const afterSibling = Math.max(0, baseAmount - siblingDiscountAmount);
 
-      let couponDiscountAmount = 0;
-      let appliedCouponCode: string | undefined = undefined;
-      if (couponCode && couponCode.trim()) {
-        const check = validateCoupon(couponCode);
-        if (check.valid) {
-          appliedCouponCode = check.coupon.code;
-          couponDiscountAmount = Math.round(
-            afterSibling * (check.coupon.discountPercent / 100)
+      let promoDiscountAmount = 0;
+      let appliedPromoCode: string | undefined = undefined;
+
+      if (promoCodeInput && promoCodeInput.trim()) {
+        const check = validatePromoCode(promoCodeInput);
+        if (check.valid && check.promo) {
+          promoDiscountAmount = Math.round(
+            afterSibling * (check.promo.discountPercent / 100)
           );
+          appliedPromoCode = check.promo.code;
         }
       }
 
-      const totalAmount = Math.max(0, afterSibling - couponDiscountAmount);
+      const totalAmount = Math.max(0, afterSibling - promoDiscountAmount);
 
       return {
         unitPrice,
         baseAmount,
         siblingDiscountAmount,
-        couponDiscountAmount,
-        appliedCouponCode,
+        promoDiscountAmount,
+        appliedPromoCode,
         totalAmount,
         studentCount: count,
       };
     },
-    [validateCoupon]
+    [validatePromoCode]
   );
 
   const addSubscription = useCallback(
@@ -759,7 +757,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         input.packageId,
         input.billingCycle,
         input.students.length,
-        input.couponCode
+        input.promoCode
       );
 
       const now = new Date();
@@ -769,7 +767,6 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       const refNum = Math.floor(200 + Math.random() * 799);
       const ts = Date.now();
       const newId = `sub-${ts}`;
-      const referenceCode = `CDS-2026-${refNum}`;
 
       const students: StudentRecord[] = input.students.map((s, idx) => ({
         id: `stu-${ts}-${idx + 1}`,
@@ -786,10 +783,11 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         ? normalizeSaudiPhone(input.emergencyPhone)
         : "";
       const cleanParentName = sanitizeText(input.parentName, 120);
+      const refCode = `CDS-2026-${refNum}`;
 
       const newSub: Subscription = {
         id: newId,
-        referenceCode,
+        referenceCode: refCode,
         createdAt: now.toISOString(),
         status: "pending_review",
         parentName: cleanParentName,
@@ -820,13 +818,10 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           input.paymentMethod === "deferred_end_month" && input.deferredReason
             ? sanitizeText(input.deferredReason, 180)
             : undefined,
+        promoCode: pricing.appliedPromoCode,
+        promoDiscountAmount: pricing.promoDiscountAmount,
         baseAmount: pricing.baseAmount,
         siblingDiscountAmount: pricing.siblingDiscountAmount,
-        couponCode: pricing.appliedCouponCode,
-        couponDiscountAmount:
-          pricing.couponDiscountAmount > 0
-            ? pricing.couponDiscountAmount
-            : undefined,
         totalAmount: pricing.totalAmount,
         paidAmount: 0,
         remainingAmount: pricing.totalAmount,
@@ -842,32 +837,33 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
       persistSingleSubscription(newSub);
 
-      // Record coupon usage in Firestore if applied
-      if (pricing.appliedCouponCode) {
-        const appliedCode = pricing.appliedCouponCode;
+      // Increment Promo Code usage counter and log parent details
+      if (pricing.appliedPromoCode) {
+        const appliedCode = pricing.appliedPromoCode;
+        const today = getRiyadhDateISO();
         commitCoreUpdate((prev) => ({
           ...prev,
-          coupons: prev.coupons.map((c) => {
-            if (c.code !== appliedCode) return c;
-            const nextUsedCount = c.usedCount + 1;
-            const reachedMax =
-              typeof c.maxUses === "number" &&
-              c.maxUses > 0 &&
-              nextUsedCount >= c.maxUses;
+          promoCodes: prev.promoCodes.map((p) => {
+            if (p.code.trim().toUpperCase() !== appliedCode) return p;
+            const nextUsedCount = p.usedCount + 1;
+            const reachedLimit =
+              typeof p.maxUses === "number" &&
+              p.maxUses > 0 &&
+              nextUsedCount >= p.maxUses;
             return {
-              ...c,
+              ...p,
               usedCount: nextUsedCount,
-              active: reachedMax ? false : c.active,
-              usages: [
+              active: reachedLimit ? false : p.active,
+              usedBy: [
                 {
                   subscriptionId: newId,
-                  referenceCode,
+                  referenceCode: refCode,
                   parentName: cleanParentName,
                   primaryPhone: safePhone,
-                  discountAmount: pricing.couponDiscountAmount,
-                  usedAt: now.toISOString(),
+                  discountAmount: pricing.promoDiscountAmount,
+                  usedAt: today,
                 },
-                ...c.usages,
+                ...(p.usedBy ?? []),
               ],
             };
           }),
@@ -1760,7 +1756,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       siteContent: coreState.siteContent,
       packages: coreState.packages,
       buses: coreState.buses,
-      coupons: coreState.coupons,
+      promoCodes: coreState.promoCodes,
       subscriptions,
       locationRequests: coreState.locationRequests,
       installmentRequests: coreState.installmentRequests,
@@ -1783,10 +1779,10 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       updateParentCredentials,
       markAllParentNotificationsRead,
       markNotificationRead,
-      validateCoupon,
-      createCoupon,
-      toggleCouponStatus,
-      deleteCoupon,
+      validatePromoCode,
+      addPromoCode,
+      togglePromoCodeActive,
+      deletePromoCode,
       calculatePricing,
       addSubscription,
       approveSubscription,
@@ -1832,10 +1828,10 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       updateParentCredentials,
       markAllParentNotificationsRead,
       markNotificationRead,
-      validateCoupon,
-      createCoupon,
-      toggleCouponStatus,
-      deleteCoupon,
+      validatePromoCode,
+      addPromoCode,
+      togglePromoCodeActive,
+      deletePromoCode,
       calculatePricing,
       addSubscription,
       approveSubscription,
