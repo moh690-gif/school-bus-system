@@ -36,6 +36,7 @@ import {
 } from "@/types/transport";
 import {
   formatRiyadhTime,
+  getNext27thRiyadhISO,
   getRiyadhDateISO,
   getRiyadhFutureDateISO,
 } from "@/lib/dateTime";
@@ -120,6 +121,7 @@ export interface NewSubscriptionInput {
   packageId: string;
   billingCycle: BillingCycle;
   paymentMethod: PaymentMethod;
+  declaredTransferAmount?: number;
   receiptImageUrl?: string;
   deferredDate?: string;
   deferredReason?: string;
@@ -129,6 +131,41 @@ export interface NewSubscriptionInput {
     grade: string;
     gender: "ذكر" | "أنثى";
   }>;
+}
+
+export interface ManualAdminSubscriptionInput {
+  parentName: string;
+  primaryPhone: string;
+  emergencyPhone?: string;
+  neighborhood: string;
+  lat: number;
+  lng: number;
+  doorImageUrl?: string;
+  addressNotes?: string;
+  packageId: string;
+  billingCycle: BillingCycle;
+  paymentMethod: PaymentMethod;
+  paidAmount: number;
+  customTotalAmount?: number;
+  busId?: string;
+  students: Array<{
+    fullName: string;
+    grade: string;
+    gender: "ذكر" | "أنثى";
+  }>;
+}
+
+export interface BulkStudentRowInput {
+  parentName: string;
+  primaryPhone: string;
+  studentName: string;
+  grade: string;
+  gender: "ذكر" | "أنثى";
+  neighborhood: string;
+  busNumber?: string;
+  paidAmount?: number;
+  totalAmount?: number;
+  missingFields?: string[];
 }
 
 interface PricingBreakdown {
@@ -202,6 +239,7 @@ interface SchoolBusContextValue {
     promoCodeInput?: string
   ) => PricingBreakdown;
   addSubscription: (input: NewSubscriptionInput) => Subscription;
+  addManualAdminSubscription: (input: ManualAdminSubscriptionInput) => Subscription;
   approveSubscription: (
     subscriptionId: string,
     busIdByStudent?: Record<string, string>
@@ -254,17 +292,10 @@ interface SchoolBusContextValue {
     reason: string;
   }) => void;
   resolveLocationChangeRequest: (requestId: string, approve: boolean) => void;
-  importStudentsBulk: (
-    rows: Array<{
-      parentName: string;
-      primaryPhone: string;
-      studentName: string;
-      grade: string;
-      gender: "ذكر" | "أنثى";
-      neighborhood: string;
-      busNumber?: string;
-    }>
-  ) => number;
+  importStudentsBulk: (rows: BulkStudentRowInput[]) => {
+    approvedCount: number;
+    pendingCount: number;
+  };
 }
 
 const SchoolBusContext = createContext<SchoolBusContextValue | null>(null);
@@ -414,6 +445,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
   const [isHydrated, setIsHydrated] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const migratedLegacySubsRef = useRef(false);
+  const auto27thProcessedRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -518,6 +550,64 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("storage", onStorage);
     };
   }, []);
+
+  // Automatic 27th-of-the-Month Installment Reminder Engine
+  useEffect(() => {
+    if (!isHydrated || auto27thProcessedRef.current) return;
+    const todayISO = getRiyadhDateISO();
+    const [yearStr, monthStr, dayStr] = todayISO.split("-");
+    if (Number(dayStr) !== 27) return;
+
+    const currentMonthKey = `${yearStr}-${monthStr}`;
+    const dueSubs = subsRef.current.filter(
+      (s) =>
+        s.status === "approved" &&
+        s.remainingAmount > 0 &&
+        s.last27thReminderMonth !== currentMonthKey
+    );
+
+    if (dueSubs.length === 0) return;
+    auto27thProcessedRef.current = true;
+
+    const batch = writeBatch(db);
+    const generatedNotifs: ParentNotification[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const sub of dueSubs) {
+      const updatedSub = stripUndefinedDeep({
+        ...sub,
+        last27thReminderMonth: currentMonthKey,
+        nextInstallmentDate: todayISO,
+      });
+      batch.set(doc(db, SUBSCRIPTIONS_COLLECTION, sub.id), updatedSub);
+
+      generatedNotifs.push({
+        id: `notif-27-${sub.id}-${currentMonthKey}`,
+        subscriptionId: sub.id,
+        type: "payment",
+        title: "تذكير تلقائي: موعد استحقاق قسط اليوم (27)",
+        message: `نذكركم بأن اليوم 27 من الشهر هو موعد سداد قسط النقل المدرسي، والمبلغ المتبقي هو ${sub.remainingAmount.toLocaleString(
+          "en-US"
+        )} ر.س. يمكنكم التحويل ورفع الإيصال من تبويب (المالية والأقساط).`,
+        createdAt: nowIso,
+        read: false,
+      });
+    }
+
+    batch.commit().catch(console.error);
+
+    const base = coreRef.current;
+    const nextCore = stripUndefinedDeep({
+      ...base,
+      revision: base.revision + 1,
+      parentNotifications: [...generatedNotifs, ...base.parentNotifications],
+    });
+    coreRef.current = nextCore;
+    setCoreState(nextCore);
+    setDoc(doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID), nextCore).catch(
+      console.error
+    );
+  }, [isHydrated, subscriptions]);
 
   const commitCoreUpdate = useCallback(
     (updater: (prev: CoreConfigState) => CoreConfigState) => {
@@ -757,7 +847,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
       const now = new Date();
       const cashDeadlineDate = getRiyadhFutureDateISO(2);
-      const nextMonthDate = getRiyadhFutureDateISO(30);
+      const next27thDate = getNext27thRiyadhISO();
 
       const refNum = Math.floor(200 + Math.random() * 799);
       const ts = Date.now();
@@ -779,6 +869,13 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       const cleanParentName = sanitizeText(input.parentName, 120);
       const refCode = `CDS-2026-${refNum}`;
 
+      const cleanDeclaredTransfer =
+        input.paymentMethod === "bank_transfer" &&
+        typeof input.declaredTransferAmount === "number" &&
+        input.declaredTransferAmount > 0
+          ? Math.min(pricing.totalAmount, Math.round(input.declaredTransferAmount))
+          : undefined;
+
       const newSub: Subscription = {
         id: newId,
         referenceCode: refCode,
@@ -799,6 +896,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         packageId: input.packageId,
         billingCycle: input.billingCycle,
         paymentMethod: input.paymentMethod,
+        declaredTransferAmount: cleanDeclaredTransfer,
         receiptImageUrl: isSafeImageUrl(input.receiptImageUrl)
           ? input.receiptImageUrl
           : undefined,
@@ -824,7 +922,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
             ? input.deferredDate
             : input.paymentMethod === "cash_48h"
             ? cashDeadlineDate
-            : nextMonthDate,
+            : next27thDate,
         paymentHistory: [],
         students,
       };
@@ -868,6 +966,116 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
     [calculatePricing, commitCoreUpdate, persistSingleSubscription]
   );
 
+  const addManualAdminSubscription = useCallback(
+    (input: ManualAdminSubscriptionInput): Subscription => {
+      const pricing = calculatePricing(
+        input.packageId,
+        input.billingCycle,
+        input.students.length
+      );
+      const finalTotal =
+        typeof input.customTotalAmount === "number" && input.customTotalAmount > 0
+          ? Math.round(input.customTotalAmount)
+          : pricing.totalAmount;
+      const finalPaid = Math.min(
+        finalTotal,
+        Math.max(0, Math.round(Number(input.paidAmount) || 0))
+      );
+      const finalRemaining = Math.max(0, finalTotal - finalPaid);
+
+      const now = new Date();
+      const todayISO = getRiyadhDateISO();
+      const next27thDate = getNext27thRiyadhISO();
+      const ts = Date.now();
+      const refNum = Math.floor(200 + Math.random() * 799);
+      const newId = `sub-man-${ts}`;
+      const refCode = `CDS-MAN-${refNum}`;
+
+      const safePhone = normalizeSaudiPhone(input.primaryPhone);
+      const safeEmergency = input.emergencyPhone
+        ? normalizeSaudiPhone(input.emergencyPhone)
+        : "";
+      const cleanParentName = sanitizeText(input.parentName, 120);
+      const assignedBusId = input.busId || coreRef.current.buses[0]?.id;
+
+      const students: StudentRecord[] = input.students.map((s, idx) => ({
+        id: `stu-man-${ts}-${idx + 1}`,
+        fullName: sanitizeText(s.fullName, 120),
+        grade: sanitizeText(s.grade, 60),
+        gender: s.gender === "أنثى" ? "أنثى" : "ذكر",
+        busId: assignedBusId,
+        dailyAbsence: "none",
+        driverStatus: "waiting",
+      }));
+
+      const newSub: Subscription = {
+        id: newId,
+        referenceCode: refCode,
+        createdAt: now.toISOString(),
+        status: "approved",
+        parentName: cleanParentName,
+        primaryPhone: safePhone,
+        emergencyPhone: safeEmergency,
+        neighborhood: sanitizeText(input.neighborhood, 80),
+        lat: Number.isFinite(input.lat) ? input.lat : 17.532962,
+        lng: Number.isFinite(input.lng) ? input.lng : 44.213658,
+        doorImageUrl: isSafeImageUrl(input.doorImageUrl)
+          ? input.doorImageUrl!
+          : "/door-sample.webp",
+        addressNotes: input.addressNotes
+          ? sanitizeText(input.addressNotes, 180)
+          : undefined,
+        packageId: input.packageId,
+        billingCycle: input.billingCycle,
+        paymentMethod: input.paymentMethod,
+        receiptVerified: finalPaid > 0,
+        username: safePhone,
+        password: "1234",
+        baseAmount: finalTotal,
+        siblingDiscountAmount: pricing.siblingDiscountAmount,
+        totalAmount: finalTotal,
+        paidAmount: finalPaid,
+        remainingAmount: finalRemaining,
+        nextInstallmentDate:
+          finalRemaining === 0 ? "مدفوع بالكامل" : next27thDate,
+        paymentHistory:
+          finalPaid > 0
+            ? [
+                {
+                  id: `pay-${ts}`,
+                  date: todayISO,
+                  amount: finalPaid,
+                  method: input.paymentMethod,
+                  note: "دفعة مسجلة عند التسجيل اليدوي في الإدارة",
+                  recordedBy: "المدير العام",
+                },
+              ]
+            : [],
+        students,
+      };
+
+      persistSingleSubscription(newSub);
+
+      const newNotification: ParentNotification = {
+        id: `notif-${ts}`,
+        subscriptionId: newSub.id,
+        type: "approved",
+        title: "تم تسجيل واعتماد اشتراككم في الإدارة",
+        message: `أهلاً بك أ. ${cleanParentName}، تم تسجيل اشتراكك (${refCode}) وتفعيل حسابك في البوابة بنجاح.`,
+        createdAt: now.toISOString(),
+        read: false,
+      };
+
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        parentNotifications: [newNotification, ...prev.parentNotifications],
+      }));
+
+      return newSub;
+    },
+    [calculatePricing, commitCoreUpdate, persistSingleSubscription]
+  );
+
   const approveSubscription = useCallback(
     (
       subscriptionId: string,
@@ -881,13 +1089,20 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         normalizeSaudiPhone(targetSub.primaryPhone) || targetSub.primaryPhone.trim();
       const generatedUsername = targetSub.username || cleanPhone;
       const generatedPassword = targetSub.password || "1234";
+      const next27thDate = getNext27thRiyadhISO();
 
-      const isBankTransferWithReceipt =
+      const hasTransferReceipt =
         targetSub.paymentMethod === "bank_transfer" &&
         Boolean(targetSub.receiptImageUrl);
+      const declaredAmt =
+        typeof targetSub.declaredTransferAmount === "number" &&
+        targetSub.declaredTransferAmount > 0
+          ? Math.min(targetSub.totalAmount, targetSub.declaredTransferAmount)
+          : targetSub.totalAmount;
+
       const autoPaid =
-        isBankTransferWithReceipt && targetSub.paidAmount === 0
-          ? targetSub.totalAmount
+        hasTransferReceipt && targetSub.paidAmount === 0
+          ? declaredAmt
           : targetSub.paidAmount;
       const autoRemaining = Math.max(0, targetSub.totalAmount - autoPaid);
 
@@ -895,24 +1110,26 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         ...targetSub,
         status: "approved",
         rejectionReason: undefined,
+        missingFields: undefined,
         username: generatedUsername,
         password: generatedPassword,
-        receiptVerified: isBankTransferWithReceipt
-          ? true
-          : targetSub.receiptVerified,
+        receiptVerified: hasTransferReceipt ? true : targetSub.receiptVerified,
         paidAmount: autoPaid,
         remainingAmount: autoRemaining,
         nextInstallmentDate:
-          autoRemaining === 0 ? "مدفوع بالكامل" : targetSub.nextInstallmentDate,
+          autoRemaining === 0 ? "مدفوع بالكامل" : next27thDate,
         paymentHistory:
-          isBankTransferWithReceipt && targetSub.paymentHistory.length === 0
+          hasTransferReceipt && targetSub.paymentHistory.length === 0 && autoPaid > 0
             ? [
                 {
                   id: `pay-${Date.now()}`,
                   date: getRiyadhDateISO(),
-                  amount: targetSub.totalAmount,
+                  amount: autoPaid,
                   method: "bank_transfer",
-                  note: "اعتماد الحوالة البنكية عند تفعيل الاشتراك",
+                  note:
+                    autoRemaining > 0
+                      ? `اعتماد دفعة تحويل جزئية (${autoPaid} ر.س) والمتبقي يستحق 27 الشهر`
+                      : "اعتماد الحوالة البنكية كاملة عند تفعيل الاشتراك",
                   recordedBy: "المدير العام",
                 },
               ]
@@ -1033,6 +1250,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
       const nextPaid = Math.min(target.totalAmount, target.paidAmount + amount);
       const nextRemaining = Math.max(0, target.totalAmount - nextPaid);
+      const next27thDate = getNext27thRiyadhISO();
 
       persistSingleSubscription({
         ...target,
@@ -1040,7 +1258,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         remainingAmount: nextRemaining,
         receiptVerified: verifyReceipt ? true : target.receiptVerified,
         nextInstallmentDate:
-          nextRemaining === 0 ? "مدفوع بالكامل" : target.nextInstallmentDate,
+          nextRemaining === 0 ? "مدفوع بالكامل" : next27thDate,
         paymentHistory: [
           {
             id: `pay-${Date.now()}`,
@@ -1078,25 +1296,34 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       if (!target) return;
 
       if (approved) {
-        const paid = target.paidAmount > 0 ? target.paidAmount : target.totalAmount;
+        const declaredOrFull =
+          typeof target.declaredTransferAmount === "number" &&
+          target.declaredTransferAmount > 0
+            ? Math.min(target.totalAmount, target.declaredTransferAmount)
+            : target.totalAmount;
+        const paid = target.paidAmount > 0 ? target.paidAmount : declaredOrFull;
+        const remaining = Math.max(0, target.totalAmount - paid);
+        const next27thDate = getNext27thRiyadhISO();
+
         persistSingleSubscription({
           ...target,
           receiptVerified: true,
           paidAmount: paid,
-          remainingAmount: Math.max(0, target.totalAmount - paid),
+          remainingAmount: remaining,
           nextInstallmentDate:
-            target.totalAmount - paid <= 0
-              ? "مدفوع بالكامل"
-              : target.nextInstallmentDate,
+            remaining <= 0 ? "مدفوع بالكامل" : next27thDate,
           paymentHistory:
             target.paidAmount === 0
               ? [
                   {
                     id: `pay-${Date.now()}`,
                     date: getRiyadhDateISO(),
-                    amount: target.totalAmount,
+                    amount: paid,
                     method: "bank_transfer",
-                    note: "اعتماد إيصال التحويل البنكي",
+                    note:
+                      remaining > 0
+                        ? `اعتماد حوالة جزئية (${paid} ر.س) والمتبقي يستحق 27 الشهر`
+                        : "اعتماد إيصال التحويل البنكي",
                     recordedBy: "المحاسب المالي",
                   },
                   ...target.paymentHistory,
@@ -1161,12 +1388,13 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         if (sub) {
           const nextPaid = Math.min(sub.totalAmount, sub.paidAmount + target.amount);
           const nextRemaining = Math.max(0, sub.totalAmount - nextPaid);
+          const next27thDate = getNext27thRiyadhISO();
           persistSingleSubscription({
             ...sub,
             paidAmount: nextPaid,
             remainingAmount: nextRemaining,
             nextInstallmentDate:
-              nextRemaining === 0 ? "مدفوع بالكامل" : sub.nextInstallmentDate,
+              nextRemaining === 0 ? "مدفوع بالكامل" : next27thDate,
             paymentHistory: [
               {
                 id: `pay-${Date.now()}`,
@@ -1452,22 +1680,19 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
   const importStudentsBulk = useCallback(
     (
-      rows: Array<{
-        parentName: string;
-        primaryPhone: string;
-        studentName: string;
-        grade: string;
-        gender: "ذكر" | "أنثى";
-        neighborhood: string;
-        busNumber?: string;
-      }>
-    ): number => {
-      if (!rows.length) return 0;
+      rows: BulkStudentRowInput[]
+    ): { approvedCount: number; pendingCount: number } => {
+      if (!rows.length) return { approvedCount: 0, pendingCount: 0 };
       const pkg = coreRef.current.packages[0];
       const buses = coreRef.current.buses;
-      const unitPrice = pkg?.termPrice ?? 1550;
+      const defaultUnitPrice = pkg?.termPrice ?? 1550;
       const now = new Date();
+      const todayISO = getRiyadhDateISO();
+      const next27thDate = getNext27thRiyadhISO();
       const baseTs = Date.now();
+
+      let approvedCount = 0;
+      let pendingCount = 0;
 
       const batch = writeBatch(db);
       const newSubscriptions: Subscription[] = rows.map((row, index) => {
@@ -1479,11 +1704,32 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         const suffix = String(baseTs + index).slice(-4);
         const cleanPhone =
           normalizeSaudiPhone(row.primaryPhone) || `050000${suffix}`;
+
+        const hasMissing =
+          Array.isArray(row.missingFields) && row.missingFields.length > 0;
+        const targetStatus = hasMissing ? "pending_review" : "approved";
+        if (hasMissing) {
+          pendingCount += 1;
+        } else {
+          approvedCount += 1;
+        }
+
+        const totalVal =
+          typeof row.totalAmount === "number" && row.totalAmount > 0
+            ? Math.round(row.totalAmount)
+            : defaultUnitPrice;
+        const paidVal =
+          typeof row.paidAmount === "number" && row.paidAmount >= 0
+            ? Math.min(totalVal, Math.round(row.paidAmount))
+            : totalVal;
+        const remVal = Math.max(0, totalVal - paidVal);
+
         const sub: Subscription = stripUndefinedDeep({
           id: `sub-imp-${baseTs}-${index}`,
           referenceCode: `CDS-IMP-${suffix}`,
           createdAt: now.toISOString(),
-          status: "approved",
+          status: targetStatus,
+          missingFields: hasMissing ? row.missingFields : undefined,
           parentName: sanitizeText(row.parentName, 120) || "ولي أمر مستورد",
           primaryPhone: cleanPhone,
           emergencyPhone: "",
@@ -1494,20 +1740,32 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           packageId: pkg?.id ?? "pkg-north-round",
           billingCycle: "term",
           paymentMethod: "bank_transfer",
-          receiptVerified: true,
+          receiptVerified: paidVal > 0,
           username: cleanPhone,
           password: "1234",
-          baseAmount: unitPrice,
+          baseAmount: totalVal,
           siblingDiscountAmount: 0,
-          totalAmount: unitPrice,
-          paidAmount: unitPrice,
-          remainingAmount: 0,
-          nextInstallmentDate: "مدفوع بالكامل",
-          paymentHistory: [],
+          totalAmount: totalVal,
+          paidAmount: paidVal,
+          remainingAmount: remVal,
+          nextInstallmentDate: remVal === 0 ? "مدفوع بالكامل" : next27thDate,
+          paymentHistory:
+            paidVal > 0
+              ? [
+                  {
+                    id: `pay-imp-${baseTs}-${index}`,
+                    date: todayISO,
+                    amount: paidVal,
+                    method: "bank_transfer",
+                    note: "رصيد مدفوع مسبقاً (استيراد Excel)",
+                    recordedBy: "المدير العام",
+                  },
+                ]
+              : [],
           students: [
             {
               id: `stu-imp-${baseTs}-${index}`,
-              fullName: sanitizeText(row.studentName, 120),
+              fullName: sanitizeText(row.studentName, 120) || "طالب مستورد",
               grade: sanitizeText(row.grade, 60) || "الأول الابتدائي",
               gender: row.gender === "أنثى" ? "أنثى" : "ذكر",
               busId: matchedBus?.id,
@@ -1527,7 +1785,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       });
       batch.commit().catch(console.error);
 
-      return newSubscriptions.length;
+      return { approvedCount, pendingCount };
     },
     []
   );
@@ -1776,6 +2034,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       deletePromoCode,
       calculatePricing,
       addSubscription,
+      addManualAdminSubscription,
       approveSubscription,
       rejectSubscription,
       restoreSubscription,
@@ -1825,6 +2084,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       deletePromoCode,
       calculatePricing,
       addSubscription,
+      addManualAdminSubscription,
       approveSubscription,
       rejectSubscription,
       restoreSubscription,
