@@ -17,7 +17,7 @@ export type DriverBoardingStatus =
 
 export type AdminRole = "general_manager" | "accountant";
 
-export interface CouponUsageEntry {
+export interface PromoUsageRecord {
   subscriptionId: string;
   referenceCode: string;
   parentName: string;
@@ -26,17 +26,16 @@ export interface CouponUsageEntry {
   usedAt: string;
 }
 
-export interface PromoCoupon {
+export interface PromoCode {
   id: string;
   code: string;
   discountPercent: number;
-  isPermanent: boolean;
   expiresAt?: string;
   maxUses?: number;
   usedCount: number;
+  usedBy: PromoUsageRecord[];
   active: boolean;
   createdAt: string;
-  usages: CouponUsageEntry[];
 }
 
 export interface PackageTier {
@@ -133,12 +132,12 @@ export interface Subscription {
   cashDeadline?: string;
   deferredDate?: string;
   deferredReason?: string;
+  promoCode?: string;
+  promoDiscountAmount?: number;
   username?: string;
   password?: string;
   baseAmount: number;
   siblingDiscountAmount: number;
-  couponCode?: string;
-  couponDiscountAmount?: number;
   totalAmount: number;
   paidAmount: number;
   remainingAmount: number;
@@ -209,8 +208,8 @@ export interface SiteContentConfig {
   navLinks: HeaderNavItem[];
   heroTitleLine1: string;
   heroTitleLine2: string;
-  heroTrustLabel?: string;
-  heroTrustStars?: string;
+  heroTrustLabel: string;
+  heroTrustStars: string;
   heroCutoutHref: string;
   heroSlides: HeroSlide[];
   cardsSectionBadge: string;
