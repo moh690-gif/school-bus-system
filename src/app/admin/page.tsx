@@ -90,7 +90,6 @@ type FinanceSubTab =
   | "overdue_ledger";
 type PackagesSubTab = "packages_list" | "site_cms";
 
-// Priority Operational Order (1 to 7) for General Manager
 const MANAGER_TABS: Array<{ id: ManagerSection; label: string }> = [
   { id: "overview", label: "النظرة العامة والإحصائيات" },
   { id: "requests", label: "طلبات الاشتراك والاعتماد" },
@@ -101,7 +100,6 @@ const MANAGER_TABS: Array<{ id: ManagerSection; label: string }> = [
   { id: "promos", label: "كوبونات الخصم" },
 ];
 
-// Focused Accountant Tabs inside Finance
 const ACCOUNTANT_SUBTABS: Array<{ id: FinanceSubTab; label: string }> = [
   { id: "financial_overview", label: "النظرة المالية العامة" },
   { id: "transfers_receipts", label: "مراجعة الحوالات والإيصالات" },
@@ -197,7 +195,6 @@ function AdminDashboardInner() {
 
   const [mobileScreen, setMobileScreen] = useState<"menu" | "detail">("menu");
 
-  // Pagination state
   const [requestsPage, setRequestsPage] = useState(1);
   const [financePage, setFinancePage] = useState(1);
 
@@ -573,7 +570,6 @@ function AdminDashboardInner() {
     );
   }
 
-  // Paginated slices
   const pagedPending = metrics.filteredPending.slice(
     (requestsPage - 1) * PAGE_SIZE,
     requestsPage * PAGE_SIZE
@@ -591,7 +587,6 @@ function AdminDashboardInner() {
     financePage * PAGE_SIZE
   );
 
-  // Sidebar Items: Priority 1..7 for Manager, or Finance Sub-tabs for Accountant
   const sidebarItems =
     effectiveRole === "general_manager"
       ? MANAGER_TABS.map((t) => {
@@ -1168,7 +1163,7 @@ function AdminDashboardInner() {
                                       {stu.fullName}
                                     </p>
                                     <p className="text-xs text-slate-500">
-                                      {stu.grade} — شعبة {stu.section} ({stu.gender})
+                                      {stu.grade} ({stu.gender})
                                     </p>
                                   </div>
                                   <div className="flex items-center gap-2">
@@ -1346,7 +1341,7 @@ function AdminDashboardInner() {
                                       {stu.fullName}
                                     </p>
                                     <p className="text-xs text-slate-500">
-                                      {stu.grade} — شعبة {stu.section}
+                                      {stu.grade}
                                     </p>
                                   </div>
                                   <select
