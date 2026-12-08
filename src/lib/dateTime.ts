@@ -31,6 +31,28 @@ export function getRiyadhFutureDateISO(daysFromNow: number): string {
 }
 
 /**
+ * Returns the upcoming 27th of the month (YYYY-MM-27) in Asia/Riyadh timezone.
+ * If today is on or before the 27th, returns this month's 27th; otherwise next month's 27th.
+ */
+export function getNext27thRiyadhISO(dateInput: Date | number | string = new Date()): string {
+  const todayISO = getRiyadhDateISO(dateInput);
+  const [yearStr, monthStr, dayStr] = todayISO.split("-");
+  let year = Number(yearStr);
+  let month = Number(monthStr);
+  const day = Number(dayStr);
+
+  if (day > 27) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-27`;
+}
+
+/**
  * Formats a time label (HH:MM) in Arabic locale fixed to Asia/Riyadh timezone.
  */
 export function formatRiyadhTime(dateInput: Date | number | string = new Date()): string {
