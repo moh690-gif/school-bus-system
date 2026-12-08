@@ -4,10 +4,11 @@ import React, { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AlertCircle, ArrowUpLeft, Menu, X } from "lucide-react";
+import { AlertCircle, ArrowUpLeft, ArrowUpRight, Globe, Menu, X } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useSchoolBus } from "@/context/SchoolBusContext";
+import { useLanguage } from "@/context/LanguageContext";
 
 const PortalLoginModal = dynamic(
   () =>
@@ -18,6 +19,7 @@ const PortalLoginModal = dynamic(
 export function SiteHeader() {
   const pathname = usePathname();
   const { siteContent, storageWarning, clearStorageWarning } = useSchoolBus();
+  const { lang, toggleLang } = useLanguage();
   const [loginOpen, setLoginOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -35,7 +37,7 @@ export function SiteHeader() {
               onClick={clearStorageWarning}
               className="rounded-full px-2 py-0.5 text-[11px] font-bold hover:bg-amber-200/50"
             >
-              إخفاء
+              {lang === "ar" ? "إخفاء" : "Dismiss"}
             </button>
           </div>
         </div>
@@ -43,14 +45,14 @@ export function SiteHeader() {
 
       <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 bg-[#F4F5F7]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-2.5 sm:px-6 lg:px-8">
-          {/* Right: Balanced Official CDS Logo */}
+          {/* Logo */}
           <Link href="/" className="flex shrink-0 items-center">
             <BrandLogo className="h-16 sm:h-20 w-auto" />
           </Link>
 
           {/* Center: Dynamic CMS Navigation Links */}
           <nav
-            aria-label="التنقل الرئيسي"
+            aria-label={lang === "ar" ? "التنقل الرئيسي" : "Main Navigation"}
             className="hidden items-center gap-1 rounded-full border border-slate-200 bg-white p-1.5 md:flex"
           >
             {siteContent.navLinks.map((item) => {
@@ -81,8 +83,18 @@ export function SiteHeader() {
             })}
           </nav>
 
-          {/* Left: Pill Portal Button + Action Circle */}
+          {/* Actions: Language Toggle + Pill Portal Button + Action Circle */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleLang}
+              aria-label={lang === "ar" ? "Switch to English" : "التبديل إلى العربية"}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-[#111827] transition-colors hover:border-[#1B5DA6] hover:text-[#1B5DA6]"
+            >
+              <span>{lang === "ar" ? "EN" : "عربي"}</span>
+              <Globe className="h-3.5 w-3.5 text-[#1B5DA6]" />
+            </button>
+
             <button
               type="button"
               onClick={() => setLoginOpen(true)}
@@ -93,17 +105,21 @@ export function SiteHeader() {
 
             <Link
               href={siteContent.headerActionHref || "/subscribe"}
-              aria-label="انتقال سريع"
+              aria-label={lang === "ar" ? "انتقال سريع" : "Quick Subscribe"}
               className="hidden sm:flex h-10 w-10 items-center justify-center rounded-full bg-[#E85D2A] text-white transition-colors hover:bg-[#D14B1A]"
             >
-              <ArrowUpLeft className="h-4 w-4" />
+              {lang === "ar" ? (
+                <ArrowUpLeft className="h-4 w-4" />
+              ) : (
+                <ArrowUpRight className="h-4 w-4" />
+              )}
             </Link>
 
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               className="inline-flex items-center justify-center rounded-full border border-slate-200 bg-white p-2.5 text-[#111827] md:hidden"
-              aria-label="قائمة التنقل"
+              aria-label={lang === "ar" ? "قائمة التنقل" : "Navigation Menu"}
             >
               {mobileMenuOpen ? (
                 <X className="h-5 w-5" />
