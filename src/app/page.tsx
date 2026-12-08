@@ -57,7 +57,6 @@ export default function HomePage() {
     }
   }, [servicePillars, activePillarId]);
 
-  // Auto-rotate Hero slides right on open
   useEffect(() => {
     if (heroPaused || slides.length <= 1) return;
     const timer = setInterval(() => {
@@ -66,7 +65,6 @@ export default function HomePage() {
     return () => clearInterval(timer);
   }, [heroPaused, slides.length]);
 
-  // Auto-flip Mobile Photo Cards carousel
   useEffect(() => {
     if (cardsPaused || photoCards.length <= 1) return;
     const timer = setInterval(() => {
@@ -151,7 +149,8 @@ export default function HomePage() {
                       {currentSlide.title}
                     </h2>
                     <p className="text-xs font-semibold text-[#1B5DA6] tabular-nums">
-                      تبدأ من {minMonthly} ر.س شهرياً • {buses.length} مسارات نشطة
+                      تبدأ من {minMonthly} ر.س شهرياً
+                      {buses.length > 0 ? ` • ${buses.length} مسارات نشطة` : ""}
                     </p>
                   </div>
                   <Link
