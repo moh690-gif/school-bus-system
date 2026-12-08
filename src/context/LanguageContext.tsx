@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 
 export type Lang = "ar" | "en";
 
@@ -16,296 +16,140 @@ const LanguageContext = createContext<LanguageContextType>({
   setLang: () => {},
 });
 
-// قاموس المصطلحات الإدارية والمدرسية المعتمد (صياغة رسمية دقيقة)
-const AR_TO_EN_PHRASES: [string, string][] = [
-  // الهوية والصفحة الرئيسية
-  ["مدارس الإبداع في التطوير (CDS)", "Creativity in Development Schools (CDS)"],
-  ["مدارس الإبداع في التطوير", "Creativity in Development Schools"],
-  ["منظومة إدارة النقل المدرسي", "School Transport Management System"],
-  ["نقل مدرسي ذكي بمعايير أمان موثقة", "Smart School Transport with Certified Safety Standards"],
-  ["لباب البيت", "Door-to-Door"],
-  ["التوصيل المباشر", "Direct Pickup & Drop-off"],
-  ["أمان 100%", "100% Safety"],
-  ["المقصورة الذكية", "Smart Cabin"],
-  ["أسطول حافلات", "Bus Fleet"],
-  ["ثقة أولياء الأمور", "Trusted by Parents"],
-  ["أسر مدارس الإبداع في التطوير", "CDS School Families"],
-  ["كيف تعمل المنظومة", "How the System Works"],
-  ["مميزات النقل المدرسي", "Transport Features"],
-  ["ابدأ رحلتك الآن", "Start Your Journey Now"],
-  ["تواصل معنا", "Contact Us"],
+// قاموس الجمل الكاملة الثابتة لضمان صياغة إدارية فورية بدون انتظار
+const EXACT_PHRASES: Record<string, string> = {
+  "مدارس الإبداع في التطوير (CDS)": "Creativity in Development Schools (CDS)",
+  "مدارس الإبداع في التطوير": "Creativity in Development Schools",
+  "منظومة إدارة النقل المدرسي": "School Transport Management System",
+  "نقل مدرسي ذكي بمعايير أمان موثقة": "Smart School Transport with Certified Safety Standards",
+  "الرئيسية": "Home",
+  "الباقات": "Packages",
+  "الاشتراك": "Subscribe",
+  "الأسئلة والتواصل": "FAQ & Contact",
+  "الأسئلة الشائعة": "FAQ",
+  "بوابة الدخول": "Portal Login",
+  "تسجيل الدخول": "Sign In",
+  "تسجيل الخروج": "Sign Out",
+  "لوحة الإدارة": "Admin Portal",
+  "بوابة ولي الأمر": "Parent Portal",
+  "بوابة السائق": "Driver Portal",
+  "حاضر": "Present",
+  "غائب": "Absent",
+  "قيد المراجعة": "Pending Review",
+  "معتمد": "Approved",
+  "مرفوض": "Rejected",
+  "مدفوع": "Paid",
+  "غير مدفوع": "Unpaid",
+  "حفظ التغييرات": "Save Changes",
+  "إلغاء": "Cancel",
+  "تأكيد": "Confirm",
+  "إغلاق": "Close",
+  "إخفاء": "Dismiss",
+};
 
-  // القوائم والتنقل
-  ["الرئيسية", "Home"],
-  ["الباقات", "Packages"],
-  ["الاشتراك", "Subscribe"],
-  ["الأسئلة والتواصل", "FAQ & Contact"],
-  ["الأسئلة الشائعة", "FAQ"],
-  ["بوابة الدخول", "Portal Login"],
-  ["تسجيل الدخول", "Sign In"],
-  ["تسجيل الخروج", "Sign Out"],
-  ["العودة للرئيسية", "Back to Home"],
+const CACHE_KEY = "cds_full_sentence_en_v2";
+const translationCache: Record<string, string> = { ...EXACT_PHRASES };
+const inFlight = new Set<string>();
 
-  // البوابات الثلاث
-  ["لوحة تحكم الإدارة", "Admin Control Panel"],
-  ["لوحة الإدارة", "Admin Portal"],
-  ["بوابة ولي الأمر", "Parent Portal"],
-  ["لوحة ولي الأمر", "Parent Dashboard"],
-  ["بوابة السائق", "Driver Portal"],
-  ["لوحة السائق", "Driver Dashboard"],
-  ["إدارة النقل المدرسي", "Transport Management"],
-  ["اختر البوابة المناسبة للمتابعة", "Select the appropriate portal to continue"],
-  ["دخول الإدارة", "Admin Access"],
-  ["دخول ولي الأمر", "Parent Access"],
-  ["دخول السائق", "Driver Access"],
-  ["رمز الدخول", "Access Code"],
-  ["كلمة المرور", "Password"],
-  ["بيانات الدخول غير صحيحة", "Invalid login credentials"],
-
-  // الاشتراك والباقات
-  ["اشترك الآن", "Subscribe Now"],
-  ["طلب اشتراك جديد", "New Subscription Request"],
-  ["إرسال الطلب", "Submit Request"],
-  ["إرسال طلب الاشتراك", "Submit Subscription Request"],
-  ["تم إرسال طلبك بنجاح", "Your request has been submitted successfully"],
-  ["بيانات ولي الأمر", "Parent Information"],
-  ["بيانات الطالب", "Student Information"],
-  ["اسم الطالب الرباعي", "Student Full Name"],
-  ["اسم الطالب", "Student Name"],
-  ["اسم ولي الأمر", "Parent Name"],
-  ["رقم الجوال", "Mobile Number"],
-  ["رقم جوال ولي الأمر", "Parent Mobile Number"],
-  ["الحي السكني", "District / Neighborhood"],
-  ["اختر الحي", "Select District"],
-  ["المرحلة الدراسية", "Educational Stage"],
-  ["الصف الدراسي", "Grade / Class"],
-  ["تحديد الموقع على الخريطة", "Pin Location on Map"],
-  ["تحديد موقعي الحالي", "Use My Current Location"],
-  ["صورة باب المنزل", "Home Entrance Photo"],
-  ["إرفاق صورة", "Attach Photo"],
-  ["إيصال التحويل البنكي", "Bank Transfer Receipt"],
-  ["إيصال التحويل", "Transfer Receipt"],
-  ["اختر الباقة", "Select Package"],
-  ["باقات الاشتراك", "Subscription Packages"],
-  ["الباقة الشهرية", "Monthly Package"],
-  ["الباقة الفصلية", "Term Package"],
-  ["الباقة السنوية", "Annual Package"],
-  ["نوع الرحلة", "Trip Type"],
-  ["ذهاب وعودة", "Round Trip"],
-  ["ذهاب فقط", "Morning Pickup Only"],
-  ["عودة فقط", "Afternoon Drop-off Only"],
-  ["ريال سعودي", "SAR"],
-  ["ر.س", "SAR"],
-
-  // لوحة السائق وولي الأمر
-  ["قائمة الركاب", "Passengers List"],
-  ["ركاب الحافلة", "Bus Passengers"],
-  ["تحضير الطلاب", "Student Attendance"],
-  ["حاضر", "Present"],
-  ["غائب", "Absent"],
-  ["تم التحضير", "Checked In"],
-  ["إبلاغ عن غياب", "Report Absence"],
-  ["إلغاء الغياب", "Cancel Absence"],
-  ["تأكيد الغياب", "Confirm Absence"],
-  ["حالة الطالب اليوم", "Today's Student Status"],
-  ["بدء الرحلة", "Start Trip"],
-  ["إنهاء الرحلة", "End Trip"],
-  ["رحلة الذهاب", "Morning Trip"],
-  ["رحلة العودة", "Afternoon Trip"],
-  ["موقع المنزل", "Home Location"],
-  ["فتح في الخرائط", "Open in Maps"],
-  ["اتصال بولي الأمر", "Call Parent"],
-  ["واتساب", "WhatsApp"],
-  ["إرسال إشعار", "Send Notification"],
-  ["الإشعارات", "Notifications"],
-  ["لا توجد إشعارات", "No notifications"],
-
-  // لوحة الإدارة والتبويبات
-  ["نظرة عامة", "Overview"],
-  ["إجمالي الطلاب", "Total Students"],
-  ["الحافلات النشطة", "Active Buses"],
-  ["الطلبات المعلقة", "Pending Requests"],
-  ["إجمالي الإيرادات", "Total Revenue"],
-  ["الطلاب", "Students"],
-  ["أولياء الأمور", "Parents"],
-  ["الحافلات", "Buses"],
-  ["السائقين", "Drivers"],
-  ["المالية والحوالات", "Finance & Transfers"],
-  ["المالية", "Finance"],
-  ["إعدادات الموقع", "Site Settings"],
-  ["تخصيص النصوص", "Customize Content"],
-  ["استيراد ذكي", "Smart Import"],
-  ["تصدير البيانات", "Export Data"],
-  ["قيد المراجعة", "Pending Review"],
-  ["معتمد", "Approved"],
-  ["قبول الطلب", "Approve Request"],
-  ["رفض الطلب", "Reject Request"],
-  ["مرفوض", "Rejected"],
-  ["مدفوع", "Paid"],
-  ["غير مدفوع", "Unpaid"],
-  ["تعيين حافلة", "Assign Bus"],
-  ["رقم الحافلة", "Bus Number"],
-  ["اسم السائق", "Driver Name"],
-  ["السعة الاستيعابية", "Capacity"],
-
-  // أزرار وعناصر عامة
-  ["ابحث بالاسم أو الجوال أو الحي...", "Search by name, mobile, or district..."],
-  ["بحث...", "Search..."],
-  ["لا توجد نتائج مطابقة", "No matching results found"],
-  ["إخفاء", "Dismiss"],
-  ["حفظ التغييرات", "Save Changes"],
-  ["تم الحفظ بنجاح", "Saved successfully"],
-  ["إلغاء", "Cancel"],
-  ["تأكيد", "Confirm"],
-  ["إغلاق", "Close"],
-  ["التالي", "Next"],
-  ["السابق", "Previous"],
-  ["عرض التفاصيل", "View Details"],
-  ["تعديل", "Edit"],
-  ["حذف", "Delete"],
-  ["إضافة جديد", "Add New"],
-  ["إضافة", "Add"],
-  ["جميع الحقوق محفوظة", "All Rights Reserved"],
-];
-
-const originalTextMap = new WeakMap<Text, string>();
-const originalPlaceholderMap = new WeakMap<HTMLInputElement | HTMLTextAreaElement, string>();
-const dynamicCache: Record<string, string> = {};
-const pendingTranslations = new Set<string>();
-
-// تحميل الكاش المحفوظ في المتصفح
 if (typeof window !== "undefined") {
   try {
-    const stored = localStorage.getItem("cds_en_cache_v1");
-    if (stored) Object.assign(dynamicCache, JSON.parse(stored));
+    const saved = localStorage.getItem(CACHE_KEY);
+    if (saved) Object.assign(translationCache, JSON.parse(saved));
   } catch {
-    // تجاهل أخطاء التخزين
+    // ignore storage errors
   }
 }
 
-function saveCache() {
+function persistCache() {
   try {
-    localStorage.setItem("cds_en_cache_v1", JSON.stringify(dynamicCache));
+    localStorage.setItem(CACHE_KEY, JSON.stringify(translationCache));
   } catch {
-    // تجاهل أخطاء الامتلاء
+    // ignore quota errors
   }
 }
 
-function translateLocal(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed || !/[\u0600-\u06FF]/.test(trimmed)) return raw;
-
-  if (dynamicCache[trimmed]) {
-    return raw.replace(trimmed, dynamicCache[trimmed]);
-  }
-
-  let result = raw;
-  for (const [ar, en] of AR_TO_EN_PHRASES) {
-    if (result.includes(ar)) {
-      result = result.split(ar).join(en);
-    }
-  }
-  return result;
+function hasArabic(text: string): boolean {
+  return /[\u0600-\u06FF]/.test(text);
 }
 
-// ترجمة تلقائية لأي نص عربي جديد أو معدّل من لوحة الإدارة لم يُغطَّ في القاموس
-async function fetchAutoTranslation(
-  arabicText: string,
-  onComplete: () => void
-) {
-  const key = arabicText.trim();
-  if (!key || dynamicCache[key] || pendingTranslations.has(key)) return;
-  if (key.length > 400) return;
-
-  pendingTranslations.add(key);
-  try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q=${encodeURIComponent(
-      key
-    )}`;
-    const res = await fetch(url);
-    if (!res.ok) return;
-    const data = await res.json();
-    const translated = Array.isArray(data?.[0])
-      ? data[0].map((part: [string]) => part?.[0] || "").join("")
-      : "";
-
-    if (translated && translated.trim()) {
-      dynamicCache[key] = translated.trim();
-      saveCache();
-      onComplete();
-    }
-  } catch {
-    // في حال انقطاع الإنترنت يعتمد على القاموس المحلي فقط
-  } finally {
-    pendingTranslations.delete(key);
-  }
-}
-
-function applyDomTranslation(targetLang: Lang, retrigger: () => void) {
-  if (typeof document === "undefined") return;
-
-  const walker = document.createTreeWalker(
-    document.body,
-    NodeFilter.SHOW_TEXT,
-    null
+// ترجمة جملة كاملة حقيقية دفعة واحدة بدون تقطيع الكلمات
+async function translateBatch(sentences: string[], onDone: () => void) {
+  const unique = Array.from(
+    new Set(
+      sentences
+        .map((s) => s.trim())
+        .filter((s) => s && hasArabic(s) && !translationCache[s] && !inFlight.has(s))
+    )
   );
 
-  let node: Node | null;
-  while ((node = walker.nextNode())) {
-    const textNode = node as Text;
-    const parentTag = textNode.parentElement?.tagName;
-    if (parentTag === "SCRIPT" || parentTag === "STYLE") continue;
+  if (unique.length === 0) return;
 
-    const currentVal = textNode.nodeValue || "";
-    if (!currentVal.trim()) continue;
+  // تقسيم الطلبات إلى دفعات (كل دفعة 15 جملة) لضمان سرعة الاستجابة وعدم رفض الطلب
+  const CHUNK_SIZE = 15;
+  for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+    const chunk = unique.slice(i, i + CHUNK_SIZE);
+    chunk.forEach((item) => inFlight.add(item));
 
-    if (targetLang === "en") {
-      if (!originalTextMap.has(textNode) && /[\u0600-\u06FF]/.test(currentVal)) {
-        originalTextMap.set(textNode, currentVal);
-      }
-      const source = originalTextMap.get(textNode) ?? currentVal;
-      const translated = translateLocal(source);
+    const separator = "\n|||\n";
+    const joined = chunk.join(separator);
 
-      if (translated !== currentVal) {
-        textNode.nodeValue = translated;
-      }
+    try {
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q=${encodeURIComponent(
+        joined
+      )}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const fullTranslated = Array.isArray(data?.[0])
+          ? data[0].map((seg: [string]) => seg?.[0] || "").join("")
+          : "";
 
-      // إذا بقي أي حرف عربي (مثل نص أضفته من لوحة الإدارة)، يترجمه تلقائياً ويحفظه
-      if (/[\u0600-\u06FF]/.test(translated)) {
-        fetchAutoTranslation(translated, retrigger);
+        const parts = fullTranslated.split(/\s*\|\|\|\s*/);
+        chunk.forEach((orig, idx) => {
+          const trans = parts[idx]?.trim();
+          if (trans) {
+            translationCache[orig] = trans;
+          }
+        });
+        persistCache();
+        onDone();
       }
-    } else {
-      const savedAr = originalTextMap.get(textNode);
-      if (savedAr && savedAr !== currentVal) {
-        textNode.nodeValue = savedAr;
+    } catch {
+      // في حال فشل الطلب المجمّع، نترجم كل جملة على حدة كاحتياط
+      for (const single of chunk) {
+        try {
+          const res = await fetch(
+            `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q=${encodeURIComponent(
+              single
+            )}`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const trans = Array.isArray(data?.[0])
+              ? data[0].map((seg: [string]) => seg?.[0] || "").join("").trim()
+              : "";
+            if (trans) {
+              translationCache[single] = trans;
+              persistCache();
+            }
+          }
+        } catch {
+          // ignore
+        }
       }
+      onDone();
+    } finally {
+      chunk.forEach((item) => inFlight.delete(item));
     }
   }
-
-  const inputs = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-    "input[placeholder], textarea[placeholder]"
-  );
-  inputs.forEach((el) => {
-    const ph = el.getAttribute("placeholder") || "";
-    if (targetLang === "en") {
-      if (!originalPlaceholderMap.has(el) && /[\u0600-\u06FF]/.test(ph)) {
-        originalPlaceholderMap.set(el, ph);
-      }
-      const source = originalPlaceholderMap.get(el) ?? ph;
-      const translated = translateLocal(source);
-      el.setAttribute("placeholder", translated);
-      if (/[\u0600-\u06FF]/.test(translated)) {
-        fetchAutoTranslation(translated, retrigger);
-      }
-    } else {
-      const savedPh = originalPlaceholderMap.get(el);
-      if (savedPh) el.setAttribute("placeholder", savedPh);
-    }
-  });
 }
+
+const originalTextMap = new WeakMap<Text, string>();
+const originalAttrMap = new WeakMap<Element, Record<string, string>>();
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>("ar");
+  const isApplyingRef = useRef(false);
 
   useEffect(() => {
     const saved = localStorage.getItem("cds_lang") as Lang | null;
@@ -327,19 +171,115 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       document.body.classList.add("text-right");
     }
 
-    const runTranslation = () => applyDomTranslation(lang, runTranslation);
-    runTranslation();
+    const syncDom = () => {
+      if (isApplyingRef.current) return;
+      isApplyingRef.current = true;
+
+      try {
+        const missingSentences: string[] = [];
+        const walker = document.createTreeWalker(
+          document.body,
+          NodeFilter.SHOW_TEXT,
+          null
+        );
+
+        let node: Node | null;
+        while ((node = walker.nextNode())) {
+          const textNode = node as Text;
+          const parentTag = textNode.parentElement?.tagName;
+          if (parentTag === "SCRIPT" || parentTag === "STYLE" || parentTag === "NOSCRIPT") {
+            continue;
+          }
+
+          const currentVal = textNode.nodeValue || "";
+          if (!currentVal.trim()) continue;
+
+          if (lang === "en") {
+            if (!originalTextMap.has(textNode) && hasArabic(currentVal)) {
+              originalTextMap.set(textNode, currentVal);
+            }
+            const orig = originalTextMap.get(textNode);
+            if (!orig) continue;
+
+            const trimmed = orig.trim();
+            const cached = translationCache[trimmed];
+            if (cached) {
+              const leadingSpace = orig.match(/^\s*/)?.[0] || "";
+              const trailingSpace = orig.match(/\s*$/)?.[0] || "";
+              const nextVal = `${leadingSpace}${cached}${trailingSpace}`;
+              if (textNode.nodeValue !== nextVal) {
+                textNode.nodeValue = nextVal;
+              }
+            } else {
+              missingSentences.push(trimmed);
+            }
+          } else {
+            const orig = originalTextMap.get(textNode);
+            if (orig && textNode.nodeValue !== orig) {
+              textNode.nodeValue = orig;
+            }
+          }
+        }
+
+        // ترجمة النصوص التوضيحية (placeholder) وعناوين الأزرار (title / aria-label)
+        const elements = document.querySelectorAll(
+          "input[placeholder], textarea[placeholder], [title], [aria-label]"
+        );
+        elements.forEach((el) => {
+          const attrs = ["placeholder", "title", "aria-label"] as const;
+          let saved = originalAttrMap.get(el);
+
+          attrs.forEach((attr) => {
+            const val = el.getAttribute(attr);
+            if (!val) return;
+
+            if (lang === "en") {
+              if (hasArabic(val)) {
+                if (!saved) {
+                  saved = {};
+                  originalAttrMap.set(el, saved);
+                }
+                if (!saved[attr]) saved[attr] = val;
+              }
+              const origAttr = saved?.[attr];
+              if (origAttr) {
+                const cached = translationCache[origAttr.trim()];
+                if (cached && el.getAttribute(attr) !== cached) {
+                  el.setAttribute(attr, cached);
+                } else if (!cached) {
+                  missingSentences.push(origAttr.trim());
+                }
+              }
+            } else {
+              const origAttr = saved?.[attr];
+              if (origAttr && el.getAttribute(attr) !== origAttr) {
+                el.setAttribute(attr, origAttr);
+              }
+            }
+          });
+        });
+
+        if (lang === "en" && missingSentences.length > 0) {
+          translateBatch(missingSentences, () => {
+            syncDom();
+          });
+        }
+      } finally {
+        isApplyingRef.current = false;
+      }
+    };
+
+    syncDom();
 
     const observer = new MutationObserver(() => {
       if (lang === "en") {
-        runTranslation();
+        syncDom();
       }
     });
 
     observer.observe(document.body, {
       childList: true,
       subtree: true,
-      characterData: true,
     });
 
     return () => observer.disconnect();
