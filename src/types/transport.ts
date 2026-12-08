@@ -1,257 +1,356 @@
-export type BillingCycle = "monthly" | "term" | "annual";
+import {
+  BankAccount,
+  BusInfo,
+  InstallmentRequest,
+  InstitutionalSettings,
+  LocationChangeRequest,
+  PackageTier,
+  ParentNotification,
+  PaymentMethodConfig,
+  SiteContentConfig,
+} from "@/types/transport";
 
-export type TripDirection = "round_trip" | "morning_only" | "return_only";
+export const SCHOOL_GRADES: string[] = [
+  "KG1 (كي جي ون)",
+  "KG2 (كي جي تو)",
+  "الأول الابتدائي",
+  "الثاني الابتدائي",
+  "الثالث الابتدائي",
+  "الرابع الابتدائي",
+  "الخامس الابتدائي",
+  "السادس الابتدائي",
+  "الأول المتوسط",
+  "الثاني المتوسط",
+  "الثالث المتوسط",
+  "الأول الثانوي",
+  "الثاني الثانوي",
+  "الثالث الثانوي",
+];
 
-export type PaymentMethod = "bank_transfer" | "cash_48h" | "deferred_end_month";
+export const NAJRAN_NEIGHBORHOODS: string[] = [
+  "حي الفهد",
+  "حي الفيصلية",
+  "حي الضباط",
+  "حي العريسة",
+  "حي المخيم",
+  "حي الملك فهد",
+  "حي دحضة",
+  "حي الشرفة",
+  "حي الحرشف",
+  "حي المجمع",
+  "حي الخالدية",
+  "حي الأثايبة",
+  "أحياء نجران الأخرى",
+];
 
-export type SubscriptionStatus = "pending_review" | "approved" | "rejected" | "suspended";
+export const INITIAL_BANK_ACCOUNTS: BankAccount[] = [
+  {
+    id: "bank-rajhi",
+    bankName: "مصرف الراجحي",
+    accountHolder: "مدارس الإبداع في التطوير للنقل التعليمي",
+    accountNumber: "608010167519",
+    iban: "SA0380000000608010167519",
+    active: true,
+  },
+  {
+    id: "bank-snb",
+    bankName: "البنك الأهلي السعودي (SNB)",
+    accountHolder: "مدارس الإبداع في التطوير للنقل التعليمي",
+    accountNumber: "100000000000",
+    iban: "SA0010000000000000000000",
+    active: true,
+  },
+];
 
-export type AbsenceType = "none" | "morning_only" | "return_only" | "full_day";
+export const INITIAL_PAYMENT_METHODS: PaymentMethodConfig[] = [
+  {
+    id: "bank_transfer",
+    label: "تحويل بنكي (جميع البنوك)",
+    description: "اختر البنك المناسب وحوّل المبلغ مع إرفاق صورة الإيصال.",
+    requiresReceipt: true,
+    active: true,
+  },
+  {
+    id: "apple_pay",
+    label: "Apple Pay",
+    description: "الدفع السريع عبر Apple Pay (إرفاق إيصال العملية بعد السداد).",
+    details: "رابط الدفع أو رقم الحساب المخصص لـ Apple Pay",
+    requiresReceipt: true,
+    active: true,
+  },
+  {
+    id: "mada",
+    label: "بطاقة مدى / فيزا / ماستركارد",
+    description: "السداد عبر نقاط البيع أو رابط الدفع الإلكتروني ببطاقة مدى.",
+    details: "متاح السداد عبر جهاز مدى بمقر المدرسة أو رابط الفاتورة",
+    requiresReceipt: true,
+    active: true,
+  },
+  {
+    id: "stc_pay",
+    label: "STC Pay",
+    description: "تحويل فوري عبر محفظة STC Pay مع إرفاق لقطة التحويل.",
+    details: "رقم محفظة STC Pay: 0500000002",
+    requiresReceipt: true,
+    active: true,
+  },
+  {
+    id: "cash_48h",
+    label: "سداد نقدي (كاش) خلال 48 ساعة",
+    description: "يُحجز المقعد مؤقتاً لمدة 48 ساعة لحين السداد لدى صندوق المحاسبة.",
+    requiresReceipt: false,
+    active: true,
+  },
+  {
+    id: "deferred_end_month",
+    label: "سداد مؤجل (موعد السداد يوم 27)",
+    description: "تُجدول الدفعة في سجل المحاسبة وتُراجع من المدير والمحاسب.",
+    requiresReceipt: false,
+    active: true,
+  },
+];
 
-export type DriverBoardingStatus =
-  | "waiting"
-  | "boarded_bus"
-  | "arrived_school"
-  | "departed_school"
-  | "delivered_home";
-
-export type AdminRole = "general_manager" | "accountant";
-
-export interface PromoUsageRecord {
-  subscriptionId: string;
-  referenceCode: string;
-  parentName: string;
-  primaryPhone: string;
-  discountAmount: number;
-  usedAt: string;
-}
-
-export interface PromoCode {
-  id: string;
-  code: string;
-  discountPercent: number;
-  expiresAt?: string;
-  maxUses?: number;
-  usedCount: number;
-  usedBy: PromoUsageRecord[];
-  active: boolean;
-  createdAt: string;
-}
-
-export interface PackageTier {
-  id: string;
-  name: string;
-  tagline: string;
-  tripDirection: TripDirection;
-  monthlyPrice: number;
-  termPrice: number;
-  annualPrice: number;
-  siblingDiscountPercent: number;
-  neighborhoods: string[];
-  features: string[];
-  badgeText?: string;
-  active: boolean;
-}
-
-export interface BusInfo {
-  id: string;
-  busNumber: string;
-  driverName: string;
-  driverPhone: string;
-  plateNumber: string;
-  routeZone: string;
-  maxCapacity: number;
-  active: boolean;
-}
-
-export interface StudentRecord {
-  id: string;
-  fullName: string;
-  grade: string;
-  gender: "ذكر" | "أنثى";
-  busId?: string;
-  dailyAbsence: AbsenceType;
-  absenceDate?: string;
-  unabsentNoticeAt?: string;
-  driverStatus: DriverBoardingStatus;
-  driverUpdatedAt?: string;
-}
-
-export interface PaymentRecord {
-  id: string;
-  date: string;
-  amount: number;
-  method: PaymentMethod;
-  note: string;
-  recordedBy: string;
-}
-
-export interface InstallmentRequest {
-  id: string;
-  subscriptionId: string;
-  parentName: string;
-  primaryPhone: string;
-  referenceCode: string;
-  amount: number;
-  receiptImageUrl: string;
-  note: string;
-  requestedAt: string;
-  status: "pending" | "approved" | "rejected";
-}
-
-export interface ParentNotification {
-  id: string;
-  subscriptionId: string;
-  type: "approved" | "rejected" | "payment" | "location";
-  title: string;
-  message: string;
-  createdAt: string;
-  read: boolean;
-}
-
-export interface Subscription {
-  id: string;
-  referenceCode: string;
-  createdAt: string;
-  status: SubscriptionStatus;
-  rejectionReason?: string;
-  missingFields?: string[];
-  parentName: string;
-  primaryPhone: string;
-  emergencyPhone?: string;
-  neighborhood: string;
-  lat: number;
-  lng: number;
-  doorImageUrl: string;
-  addressNotes?: string;
-  packageId: string;
-  billingCycle: BillingCycle;
-  paymentMethod: PaymentMethod;
-  declaredTransferAmount?: number;
-  receiptImageUrl?: string;
-  receiptVerified?: boolean;
-  cashDeadline?: string;
-  deferredDate?: string;
-  deferredReason?: string;
-  promoCode?: string;
-  promoDiscountAmount?: number;
-  username?: string;
-  password?: string;
-  baseAmount: number;
-  siblingDiscountAmount: number;
-  totalAmount: number;
-  paidAmount: number;
-  remainingAmount: number;
-  nextInstallmentDate: string;
-  last27thReminderMonth?: string;
-  paymentHistory: PaymentRecord[];
-  students: StudentRecord[];
-}
-
-export interface LocationChangeRequest {
-  id: string;
-  subscriptionId: string;
-  parentName: string;
-  primaryPhone: string;
-  oldNeighborhood: string;
-  oldLat: number;
-  oldLng: number;
-  newNeighborhood: string;
-  newLat: number;
-  newLng: number;
-  newDoorImageUrl: string;
-  reason: string;
-  requestedAt: string;
-  status: "pending" | "approved" | "rejected";
-}
-
-export interface HeroSlide {
-  id: string;
-  image: string;
-  tag: string;
-  title: string;
-  subtitle: string;
-}
-
-export interface PhotoCardItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  image: string;
-  href: string;
-  requiresAuth: boolean;
-}
-
-export interface HeaderNavItem {
-  id: string;
-  label: string;
-  href: string;
-}
-
-export interface FaqItem {
-  id: string;
-  q: string;
-  a: string;
-}
-
-export interface ServicePillarItem {
-  id: string;
-  label: string;
-  text: string;
-  image: string;
-  cta: string;
-  href: string;
-  requiresAuth: boolean;
-}
-
-export interface SiteContentConfig {
-  headerPortalBtnText: string;
-  headerActionHref: string;
-  navLinks: HeaderNavItem[];
-  heroTitleLine1: string;
-  heroTitleLine2: string;
-  heroTrustLabel: string;
-  heroTrustStars: string;
-  heroCutoutHref: string;
-  heroSlides: HeroSlide[];
-  cardsSectionBadge: string;
-  cardsSectionTitle: string;
-  photoCards: PhotoCardItem[];
-  servicesSectionBadge: string;
-  servicesSectionTitle: string;
-  servicesSectionLinkLabel: string;
-  servicesSectionLinkHref: string;
-  servicePillars: ServicePillarItem[];
-  ctaBackgroundImage: string;
-  ctaHeadline: string;
-  ctaSubtitle: string;
-  ctaPrimaryLabel: string;
-  ctaPrimaryHref: string;
-  ctaSecondaryLabel: string;
-  ctaSecondaryHref: string;
-  safetyGuidelines: string[];
-  faqItems: FaqItem[];
-}
-
-export interface InstitutionalSettings {
-  schoolName: string;
-  platformName: string;
-  bankName: string;
-  accountHolder: string;
-  iban: string;
-  fleetSupervisorName: string;
-  fleetSupervisorPhone: string;
-  accountingPhone: string;
-  whatsappNumber: string;
-  morningWindow: string;
-  returnWindow: string;
-  schoolLat: number;
-  schoolLng: number;
-  mapsUrl: string;
+export const INSTITUTIONAL_SETTINGS: InstitutionalSettings = {
+  schoolName: "مدارس الإبداع في التطوير (CDS)",
+  platformName: "منظومة النقل المدرسي الذكي",
+  bankName: "مصرف الراجحي",
+  accountHolder: "مدارس الإبداع في التطوير للنقل التعليمي",
+  iban: "SA0380000000608010167519",
+  bankAccounts: INITIAL_BANK_ACCOUNTS,
+  paymentMethods: INITIAL_PAYMENT_METHODS,
+  fleetSupervisorName: "إدارة الحركة والنقل",
+  fleetSupervisorPhone: "0500000001",
+  accountingPhone: "0500000002",
+  whatsappNumber: "966500000001",
+  morningWindow: "06:15 ص – 07:30 ص",
+  returnWindow: "01:15 م – 02:45 م",
+  schoolLat: 17.532962,
+  schoolLng: 44.213658,
+  mapsUrl: "https://maps.google.com/?q=17.532962,44.213658",
   social: {
-    x: string;
-    instagram: string;
-    snapchat: string;
-    tiktok: string;
-  };
-}
+    x: "https://x.com",
+    instagram: "https://instagram.com",
+    snapchat: "https://snapchat.com",
+    tiktok: "https://tiktok.com",
+  },
+};
+
+export const INITIAL_PACKAGES: PackageTier[] = [
+  {
+    id: "pkg-north-round",
+    name: "باقة الذهاب والعودة الشاملة",
+    tagline: "نقل يومي منتظم صباحاً وظهراً مع توثيق موقع المنزل ورسائل الغياب الفورية.",
+    tripDirection: "round_trip",
+    monthlyPrice: 550,
+    termPrice: 1550,
+    annualPrice: 4400,
+    siblingDiscountPercent: 15,
+    neighborhoods: ["حي الفهد", "حي الفيصلية", "حي الضباط", "حي العريسة"],
+    features: [
+      "رحلة صباحية ومنتظمة للانصراف",
+      "تحديد دقيق لبوابة المنزل بالخريطة والقمر الصناعي",
+      "إبلاغ فوري عن الغياب وإشعار السائق مباشرة",
+      "خصم تلقائي للأشقاء في نفس العقد",
+    ],
+    badgeText: "الأكثر طلباً",
+    active: true,
+  },
+  {
+    id: "pkg-morning-only",
+    name: "باقة الذهاب الصباحي فقط",
+    tagline: "مناسبة للطلاب الذين يتولون العودة مع ذويهم بعد انتهاء اليوم الدراسي.",
+    tripDirection: "morning_only",
+    monthlyPrice: 320,
+    termPrice: 900,
+    annualPrice: 2500,
+    siblingDiscountPercent: 10,
+    neighborhoods: ["حي الفهد", "حي المخيم", "حي الملك فهد", "حي دحضة"],
+    features: [
+      "التزام تام بمواعيد الوصول الصباحية للمدرسة",
+      "متابعة حالة الطالب من بوابة ولي الأمر",
+      "دعم فني ومتابعة مباشرة مع مشرف الحركة",
+    ],
+    active: true,
+  },
+  {
+    id: "pkg-return-only",
+    name: "باقة العودة المسائية فقط",
+    tagline: "تغطية آمنة لرحلة الانصراف من المدرسة حتى بوابة المنزل المعتمدة.",
+    tripDirection: "return_only",
+    monthlyPrice: 340,
+    termPrice: 950,
+    annualPrice: 2650,
+    siblingDiscountPercent: 10,
+    neighborhoods: ["حي الضباط", "حي الشرفة", "حي الحرشف", "حي الخالدية"],
+    features: [
+      "تأكيد التسليم عند باب المنزل الموثق بالصورة والموقع",
+      "إمكانية تحديث حالة الغياب للعودة بضغطة زر",
+      "كشف مالي واضح ومواعيد سداد منتظمة",
+    ],
+    active: true,
+  },
+];
+
+export const INITIAL_BUSES: BusInfo[] = [
+  {
+    id: "bus-1",
+    busNumber: "باص 1",
+    driverName: "سائق الحافلة 1",
+    driverPhone: "0501111111",
+    plateNumber: "ب أ ص 1011",
+    routeZone: "حي الفهد وحي الفيصلية",
+    maxCapacity: 28,
+    active: true,
+  },
+  {
+    id: "bus-2",
+    busNumber: "باص 2",
+    driverName: "سائق الحافلة 2",
+    driverPhone: "0502222222",
+    plateNumber: "ب أ ص 2022",
+    routeZone: "حي الضباط وحي العريسة",
+    maxCapacity: 28,
+    active: true,
+  },
+];
+
+export const INITIAL_LOCATION_REQUESTS: LocationChangeRequest[] = [];
+
+export const INITIAL_INSTALLMENT_REQUESTS: InstallmentRequest[] = [];
+
+export const INITIAL_PARENT_NOTIFICATIONS: ParentNotification[] = [];
+
+export const INITIAL_SITE_CONTENT: SiteContentConfig = {
+  headerPortalBtnText: "دخول البوابات",
+  headerActionHref: "/subscribe",
+  navLinks: [
+    { id: "nav-home", label: "الرئيسية", href: "/" },
+    { id: "nav-packages", label: "الباقات والأسعار", href: "/packages" },
+    { id: "nav-subscribe", label: "تسجيل اشتراك", href: "/subscribe" },
+    { id: "nav-faq", label: "الأسئلة والسياسات", href: "/faq" },
+  ],
+  heroTitleLine1: "نقل مدرسي آمن ومنضبط",
+  heroTitleLine2: "لأبناء مدارس الإبداع (CDS)",
+  heroTrustLabel: "انضباط وسلامة وتشغيل يومي متكامل",
+  heroTrustStars: "★ ★ ★ ★ ★",
+  heroCutoutHref: "/subscribe",
+  heroSlides: [
+    {
+      id: "slide-1",
+      image: "/hero-1.webp",
+      tag: "تغطية شاملة للأحياء",
+      title: "رحلات يومية منظمة من باب المنزل إلى المدرسة",
+      subtitle: "تحديد دقيق للموقع وإشعار فوري لحالات الغياب والحضور.",
+    },
+    {
+      id: "slide-2",
+      image: "/hero-2.webp",
+      tag: "بوابة ولي الأمر",
+      title: "متابعة مالية وتشغيلية سهلة في مكان واحد",
+      subtitle: "اطلع على الأقساط ومواعيد يوم 27 وبلّغ عن الغياب بضغطة زر.",
+    },
+    {
+      id: "slide-3",
+      image: "/hero-3.webp",
+      tag: "إدارة وتشغيل دقيق",
+      title: "توزيع ذكي للحافلات ومتابعة مستمرة للحوالات",
+      subtitle: "تسجيل يدوي واستيراد ذكي للبيانات مع رسائل واتساب جاهزة.",
+    },
+  ],
+  cardsSectionBadge: "خدمات المنظومة",
+  cardsSectionTitle: "كل ما يحتاجه ولي الأمر والإدارة في رحلة النقل",
+  photoCards: [
+    {
+      id: "card-subscribe",
+      title: "تسجيل اشتراك جديد",
+      subtitle: "اختر الباقة وحدد موقع المنزل بدقة وأرسل طلبك",
+      image: "/hero-1.webp",
+      href: "/subscribe",
+      requiresAuth: false,
+    },
+    {
+      id: "card-parent",
+      title: "بوابة ولي الأمر",
+      subtitle: "إبلاغ الغياب الفوري، الكشف المالي، وتحديث الموقع",
+      image: "/hero-2.webp",
+      href: "/parent",
+      requiresAuth: true,
+    },
+    {
+      id: "card-packages",
+      title: "الباقات والأسعار",
+      subtitle: "خطط اشتراك شهرية وفصلية وسنوية مع خصم الأشقاء",
+      image: "/hero-3.webp",
+      href: "/packages",
+      requiresAuth: false,
+    },
+  ],
+  servicesSectionBadge: "آلية العمل",
+  servicesSectionTitle: "وضوح تام في كل خطوة من خطوات النقل المدرسي",
+  servicesSectionLinkLabel: "استعراض الباقات",
+  servicesSectionLinkHref: "/packages",
+  servicePillars: [
+    {
+      id: "pillar-map",
+      label: "دقة الموقع",
+      text: "تحديد موقع بوابة المنزل عبر القمر الصناعي أو GPS أو رابط خرائط قوقل مع صورة الباب لضمان وصول الحافلة للمكان الصحيح.",
+      image: "/door-sample.webp",
+      cta: "ابدأ التسجيل الآن",
+      href: "/subscribe",
+      requiresAuth: false,
+    },
+    {
+      id: "pillar-absence",
+      label: "إبلاغ الغياب",
+      text: "يستطيع ولي الأمر تسجيل غياب الطالب (ذهاب فقط، عودة فقط، أو يوم كامل) ليصل التنبيه مباشرة للسائق قبل التحرك.",
+      image: "/hero-1.webp",
+      cta: "الدخول لبوابة ولي الأمر",
+      href: "/parent",
+      requiresAuth: true,
+    },
+    {
+      id: "pillar-finance",
+      label: "المالية والأقساط",
+      text: "متابعة واضحة للمبالغ المدفوعة والمتبقية، مع جدولة مواعيد سداد الأقساط على يوم 27 من كل شهر ورفع الإيصالات بسهولة.",
+      image: "/hero-2.webp",
+      cta: "عرض الباقات والأسعار",
+      href: "/packages",
+      requiresAuth: false,
+    },
+  ],
+  ctaBackgroundImage: "/hero-3.webp",
+  ctaHeadline: "سجّل أبناءك الآن في خدمة النقل المدرسي",
+  ctaSubtitle: "إجراءات سريعة وتأكيد مباشر وتواصل مستمر مع أولياء الأمور.",
+  ctaPrimaryLabel: "تقديم طلب اشتراك",
+  ctaPrimaryHref: "/subscribe",
+  ctaSecondaryLabel: "الأسئلة والسياسات",
+  ctaSecondaryHref: "/faq",
+  safetyGuidelines: [
+    "يرجى التأكد من دقة موقع بوابة المنزل على الخريطة وإرفاق صورة واضحة للباب الخارجي.",
+    "يُفضّل إبلاغ النظام عن غياب الطالب قبل انطلاق الرحلة الصباحية أو المسائية بوقت كافٍ.",
+    "تُجدول الأقساط المتبقية تلقائياً على يوم 27 من كل شهر ويُحدّث الرصيد فور اعتماد الإيصال.",
+    "تُرسل بيانات الدخول إلى بوابة ولي الأمر عبر الواتساب فور اعتماد الطلب من الإدارة.",
+  ],
+  faqItems: [
+    {
+      id: "faq-1",
+      q: "كيف يتم تحديد موقع المنزل بدقة أثناء التسجيل؟",
+      a: "يمكنك استخدام وضع القمر الصناعي وسحب الدبوس مباشرة فوق بوابة المنزل، أو الضغط على زر تحديد الموقع الحالي (GPS)، أو لصق رابط الموقع من خرائط قوقل.",
+    },
+    {
+      id: "faq-2",
+      q: "متى يكون موعد سداد الأقساط الشهرية؟",
+      a: "يُعتمد يوم 27 من كل شهر كموعد استحقاق للأقساط المتبقية، ويظهر إشعار تذكيري داخل بوابة ولي الأمر ومتابعة في قسم المحاسبة.",
+    },
+    {
+      id: "faq-3",
+      q: "كيف يمكنني إبلاغ السائق بغياب ابني اليوم؟",
+      a: "من بوابة ولي الأمر ضمن تبويب «الأبناء والغياب» يمكنك اختيار غياب ذهاب فقط، أو عودة فقط، أو غياب يوم كامل بضغطة واحدة.",
+    },
+    {
+      id: "faq-4",
+      q: "ماذا يحدث إذا حوّلت مبلغاً جزئياً عبر التحويل البنكي؟",
+      a: "يمكنك كتابة المبلغ الذي حوّلته فعلياً في خانة «كم حوّلت فعلياً؟» أثناء الاشتراك، وعند اعتماد الإيصال يُسجل المبلغ المحوّل كمدفوع ويُحسب المتبقي تلقائياً.",
+    },
+  ],
+};
