@@ -1,0 +1,113 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+:root {
+  --bg-studio: #F4F5F7;
+  --surface-white: #FFFFFF;
+  --ink-dark: #111827;
+  --cds-blue: #1B5DA6;
+  --cds-orange: #E85D2A;
+  --border-hairline: #E2E8F0;
+}
+
+@theme inline {
+  --color-background: var(--bg-studio);
+  --color-foreground: var(--ink-dark);
+  --font-sans: var(--font-ibm-arabic), "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+}
+
+html {
+  direction: rtl;
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-studio);
+  color: var(--ink-dark);
+  font-family: var(--font-ibm-arabic), "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  text-align: right;
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inverted-corner architectural cutout curves */
+.cutout-bottom-right {
+  position: relative;
+}
+.cutout-bottom-right::before {
+  content: "";
+  position: absolute;
+  top: -28px;
+  right: 0;
+  width: 28px;
+  height: 28px;
+  background: radial-gradient(circle at top left, transparent 28px, #F4F5F7 28.5px);
+  pointer-events: none;
+}
+.cutout-bottom-right::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: -28px;
+  width: 28px;
+  height: 28px;
+  background: radial-gradient(circle at top left, transparent 28px, #F4F5F7 28.5px);
+  pointer-events: none;
+}
+
+.cutout-top-left {
+  position: relative;
+}
+.cutout-top-left::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -28px;
+  width: 28px;
+  height: 28px;
+  background: radial-gradient(circle at bottom right, transparent 28px, #F4F5F7 28.5px);
+  pointer-events: none;
+}
+.cutout-top-left::after {
+  content: "";
+  position: absolute;
+  bottom: -28px;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  background: radial-gradient(circle at bottom right, transparent 28px, #F4F5F7 28.5px);
+  pointer-events: none;
+}
+
+/* Custom Leaflet RTL overrides */
+.leaflet-container {
+  font-family: var(--font-ibm-arabic), "IBM Plex Sans Arabic", sans-serif !important;
+  direction: ltr;
+  z-index: 10;
+}
+
+.leaflet-popup-content-wrapper {
+  direction: rtl;
+  text-align: right;
+  border-radius: 1rem;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 10px 25px rgba(17, 24, 39, 0.08);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #F4F5F7;
+}
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #1B5DA6;
+}
