@@ -83,6 +83,21 @@ const SmartStudentImporter = dynamic(
   }
 );
 
+const AdminPaymentSettingsPanel = dynamic(
+  () =>
+    import("@/components/admin/AdminPaymentSettingsPanel").then(
+      (m) => m.AdminPaymentSettingsPanel
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        جاري تحميل إعدادات البنوك وطرق الدفع...
+      </div>
+    ),
+  }
+);
+
 const LeafletMapPicker = dynamic(
   () => import("@/components/LeafletMapPicker"),
   {
@@ -109,8 +124,25 @@ type FinanceSubTab =
   | "financial_overview"
   | "transfers_receipts"
   | "cash_payments"
-  | "overdue_ledger";
+  | "overdue_ledger"
+  | "payment_settings";
 type PackagesSubTab = "packages_list" | "site_cms";
+
+const ELECTRONIC_PAYMENT_METHODS: PaymentMethod[] = [
+  "bank_transfer",
+  "apple_pay",
+  "mada",
+  "stc_pay",
+];
+
+const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  bank_transfer: "تحويل بنكي",
+  apple_pay: "Apple Pay",
+  mada: "مدى / فيزا",
+  stc_pay: "STC Pay",
+  cash_48h: "نقدي (كاش)",
+  deferred_end_month: "سداد مؤجل",
+};
 
 const MANAGER_TABS: Array<{ id: ManagerSection; label: string }> = [
   { id: "overview", label: "النظرة العامة والإحصائيات" },
@@ -127,6 +159,7 @@ const ACCOUNTANT_SUBTABS: Array<{ id: FinanceSubTab; label: string }> = [
   { id: "transfers_receipts", label: "مراجعة الحوالات والإيصالات" },
   { id: "cash_payments", label: "تسجيل دفعات الكاش" },
   { id: "overdue_ledger", label: "كشف المتأخرين والمؤجل" },
+  { id: "payment_settings", label: "البنوك وطرق الدفع" },
 ];
 
 const PAGE_SIZE = 8;
@@ -416,7 +449,7 @@ function AdminDashboardInner() {
     const pendingBankTransfersCount =
       subscriptions.filter(
         (s) =>
-          s.paymentMethod === "bank_transfer" &&
+          ELECTRONIC_PAYMENT_METHODS.includes(s.paymentMethod) &&
           !s.receiptVerified &&
           s.status !== "rejected"
       ).length + pendingInstallments.length;
@@ -1308,6 +1341,9 @@ function AdminDashboardInner() {
                                   <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#E85D2A]">
                                     بانتظار الاعتماد
                                   </span>
+                                  <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                                    {PAYMENT_METHOD_LABELS[sub.paymentMethod] || sub.paymentMethod}
+                                  </span>
                                   {hasMissing && (
                                     <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
                                       ينقصه: {sub.missingFields!.join("، ")}
@@ -1429,14 +1465,14 @@ function AdminDashboardInner() {
                                     type="button"
                                     onClick={() =>
                                       setPreviewImage({
-                                        title: `إيصال تحويل ${sub.parentName}`,
+                                        title: `إيصال سداد ${sub.parentName}`,
                                         url: sub.receiptImageUrl!,
                                       })
                                     }
                                     className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-[#E85D2A]"
                                   >
                                     <Eye className="h-3.5 w-3.5 text-[#E85D2A]" />
-                                    <span>إيصال التحويل</span>
+                                    <span>إيصال السداد</span>
                                   </button>
                                 )}
 
@@ -1924,7 +1960,7 @@ function AdminDashboardInner() {
             </div>
           )}
 
-          {/* 4. FINANCE, TRANSFERS, CASH & OVERDUE */}
+          {/* 4. FINANCE, TRANSFERS, CASH, OVERDUE & PAYMENT SETTINGS */}
           {(activeSection === "finance" || effectiveRole === "accountant") && (
             <div className="space-y-6">
               {effectiveRole === "general_manager" && (
@@ -2219,19 +2255,21 @@ function AdminDashboardInner() {
 
                   <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
                     <h2 className="text-base font-bold text-[#0A192F]">
-                      مراجعة حوالات الاشتراكات الأساسية
+                      مراجعة الحوالات والإيصالات الإلكترونية (البنوك، Apple Pay، مدى، STC Pay)
                     </h2>
                   </div>
 
-                  {metrics.filteredNonRejected.filter(
-                    (s) => s.paymentMethod === "bank_transfer"
+                  {metrics.filteredNonRejected.filter((s) =>
+                    ELECTRONIC_PAYMENT_METHODS.includes(s.paymentMethod)
                   ).length === 0 ? (
                     <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                      لا توجد حوالات بنكية مسجلة حالياً.
+                      لا توجد حوالات أو إيصالات إلكترونية مسجلة حالياً.
                     </div>
                   ) : (
                     metrics.filteredNonRejected
-                      .filter((s) => s.paymentMethod === "bank_transfer")
+                      .filter((s) =>
+                        ELECTRONIC_PAYMENT_METHODS.includes(s.paymentMethod)
+                      )
                       .map((sub) => {
                         const effectiveTransferAmt =
                           typeof sub.declaredTransferAmount === "number" &&
@@ -2251,9 +2289,13 @@ function AdminDashboardInner() {
                             className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
                           >
                             <div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-xs font-bold text-slate-500 tabular-nums">
                                   {sub.referenceCode}
+                                </span>
+                                <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                                  {PAYMENT_METHOD_LABELS[sub.paymentMethod] ||
+                                    sub.paymentMethod}
                                 </span>
                                 <span
                                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -2263,7 +2305,7 @@ function AdminDashboardInner() {
                                   }`}
                                 >
                                   {sub.receiptVerified
-                                    ? "حوالة مؤكدة"
+                                    ? "عملية مؤكدة"
                                     : "بانتظار المطابقة البنكية"}
                                 </span>
                               </div>
@@ -2524,6 +2566,10 @@ function AdminDashboardInner() {
                     });
                   })()}
                 </div>
+              )}
+
+              {financeSubTab === "payment_settings" && (
+                <AdminPaymentSettingsPanel />
               )}
             </div>
           )}
@@ -3444,6 +3490,9 @@ function AdminDashboardInner() {
                 >
                   <option value="cash_48h">نقدي (كاش)</option>
                   <option value="bank_transfer">تحويل بنكي</option>
+                  <option value="apple_pay">Apple Pay</option>
+                  <option value="mada">مدى / فيزا</option>
+                  <option value="stc_pay">STC Pay</option>
                   <option value="deferred_end_month">مؤجل (موعد 27)</option>
                 </select>
               </div>
