@@ -26,8 +26,7 @@ const CARD_BADGE_CLASSES = [
 ];
 
 export default function HomePage() {
-  const { subscriptions, buses, packages, parentAuth, siteContent } =
-    useSchoolBus();
+  const { buses, packages, parentAuth, siteContent } = useSchoolBus();
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [activeCardIndex, setActiveCardIndex] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
@@ -85,9 +84,6 @@ export default function HomePage() {
   const minMonthly = packages.length
     ? Math.min(...packages.map((p) => p.monthlyPrice))
     : 0;
-  const totalStudentsCount = subscriptions
-    .filter((s) => s.status === "approved")
-    .reduce((acc, s) => acc + s.students.length, 0);
 
   const leftPillars = servicePillars.slice(
     0,
@@ -115,35 +111,6 @@ export default function HomePage() {
                 {siteContent.heroTitleLine2}
               </span>
             </h1>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.1 }}
-            className="flex flex-wrap items-center gap-4 pb-1"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex -space-x-2 space-x-reverse">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#F4F5F7] bg-[#1B5DA6] text-xs font-bold text-white">
-                  ش
-                </span>
-                <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#F4F5F7] bg-[#E85D2A] text-xs font-bold text-white">
-                  س
-                </span>
-                <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#F4F5F7] bg-[#111827] text-xs font-bold text-white tabular-nums">
-                  +{totalStudentsCount + 120}
-                </span>
-              </div>
-              <div className="text-xs">
-                <p className="font-bold text-[#111827]">
-                  {siteContent.heroTrustLabel}
-                </p>
-                <p className="text-[11px] font-semibold text-[#E85D2A]">
-                  {siteContent.heroTrustStars}
-                </p>
-              </div>
-            </div>
           </motion.div>
         </div>
 
