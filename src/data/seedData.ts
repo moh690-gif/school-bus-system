@@ -5,7 +5,6 @@ import {
   LocationChangeRequest,
   PackageTier,
   ParentNotification,
-  PromoCoupon,
   SiteContentConfig,
   Subscription,
 } from "@/types/transport";
@@ -79,20 +78,22 @@ export const INITIAL_SITE_CONTENT: SiteContentConfig = {
   ],
   heroTitleLine1: "نقل مدرسي ذكي",
   heroTitleLine2: "بمعايير أمان موثقة",
+  heroTrustLabel: "",
+  heroTrustStars: "",
   heroCutoutHref: "/subscribe",
   heroSlides: [
     {
       id: "slide-1",
       image: "/hero-1.webp",
       tag: "أسطول حافلات CDS الحديث — نجران",
-      title: "مسار 09",
+      title: "تغطية شاملة",
       subtitle: "الفهد • الفيصلية • الضباط — وصول منضبط من المنزل إلى بوابة المدرسة.",
     },
     {
       id: "slide-2",
       image: "/hero-2.webp",
       tag: "المقصورة الداخلية المجهزة",
-      title: "أمان 100%",
+      title: "أمان وموثوقية",
       subtitle: "مقاعد مخصصة لكل طالب من KG1 حتى الثالث الثانوي بأحزمة أمان معتمدة.",
     },
     {
@@ -332,10 +333,13 @@ export const INITIAL_PACKAGES: PackageTier[] = [
   },
 ];
 
-// قوائم نظيفة خالية من أي أسماء أو بيانات وهمية
+// القوائم التالية فارغة تماماً لإدخال البيانات الفعلية للمدرسة فقط
 export const INITIAL_BUSES: BusInfo[] = [];
+
 export const INITIAL_SUBSCRIPTIONS: Subscription[] = [];
+
 export const INITIAL_LOCATION_REQUESTS: LocationChangeRequest[] = [];
+
 export const INITIAL_INSTALLMENT_REQUESTS: InstallmentRequest[] = [];
+
 export const INITIAL_PARENT_NOTIFICATIONS: ParentNotification[] = [];
-export const INITIAL_COUPONS: PromoCoupon[] = [];
