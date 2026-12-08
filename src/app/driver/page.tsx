@@ -72,7 +72,6 @@ function DriverFieldInner() {
     url: string;
   } | null>(null);
 
-  // Strict Session Isolation: ONLY valid driver session unlocks /driver
   const isDriverAuthorized = driverAuth?.role === "driver";
 
   const selectedBus = buses.find((b) => b.id === selectedBusId) ?? buses[0];
@@ -100,7 +99,6 @@ function DriverFieldInner() {
       return matchesSearchTokens(q, [
         st.fullName,
         st.grade,
-        st.section,
         sub.parentName,
         sub.primaryPhone,
         sub.emergencyPhone,
@@ -361,7 +359,7 @@ function DriverFieldInner() {
                           {st.fullName}
                         </h2>
                         <p className="mt-0.5 text-xs text-red-800">
-                          {sub.neighborhood} • {st.grade} — شعبة {st.section} • ولي الأمر:{" "}
+                          {sub.neighborhood} • {st.grade} • ولي الأمر:{" "}
                           {sub.parentName}
                         </p>
                       </div>
@@ -414,7 +412,7 @@ function DriverFieldInner() {
                       )}
                     </div>
                     <p className="mt-1 text-xs text-slate-600">
-                      {sub.neighborhood} • {st.grade} — شعبة {st.section} • ولي الأمر:{" "}
+                      {sub.neighborhood} • {st.grade} • ولي الأمر:{" "}
                       {sub.parentName}
                     </p>
                     {sub.addressNotes && (
