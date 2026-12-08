@@ -1,2123 +1,558 @@
 "use client";
 
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useMemo, useState } from "react";
 import {
-  collection,
-  doc,
-  onSnapshot,
-  setDoc,
-  writeBatch,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  X,
+} from "lucide-react";
+import { NAJRAN_NEIGHBORHOODS } from "@/data/seedData";
 import {
-  AbsenceType,
-  AdminRole,
-  BillingCycle,
-  BusInfo,
-  DriverBoardingStatus,
-  InstallmentRequest,
-  InstitutionalSettings,
-  LocationChangeRequest,
-  PackageTier,
-  ParentNotification,
-  PaymentMethod,
-  PromoCode,
-  SiteContentConfig,
-  StudentRecord,
-  Subscription,
-} from "@/types/transport";
-import {
-  formatRiyadhTime,
-  getNext27thRiyadhISO,
-  getRiyadhDateISO,
-  getRiyadhFutureDateISO,
-} from "@/lib/dateTime";
-import {
-  INITIAL_BUSES,
-  INITIAL_INSTALLMENT_REQUESTS,
-  INITIAL_LOCATION_REQUESTS,
-  INITIAL_PACKAGES,
-  INITIAL_PARENT_NOTIFICATIONS,
-  INITIAL_SITE_CONTENT,
-  INSTITUTIONAL_SETTINGS,
-} from "@/data/seedData";
-import {
-  isSafeImageUrl,
+  isValidSaudiPhone,
   normalizeDigits,
   normalizeSaudiPhone,
   sanitizeText,
+  validateSpreadsheetFile,
 } from "@/lib/security";
+import type { BulkStudentRowInput } from "@/context/SchoolBusContext";
 
-const FIRESTORE_COLLECTION = "cds_system";
-const FIRESTORE_DOC_ID = "main_state";
-const SUBSCRIPTIONS_COLLECTION = "cds_subscriptions";
-const STORAGE_BACKUP_KEY = "cds_school_bus_state_v6";
-export const PARENT_AUTH_KEY = "cds_parent_auth";
-export const ADMIN_AUTH_KEY = "cds_admin_auth";
-export const DRIVER_AUTH_KEY = "cds_driver_auth";
-
-export type AuthRole = "parent" | "general_manager" | "accountant" | "driver";
-
-export interface ParentAuthSession {
-  role: "parent";
-  parentId: string;
-  username: string;
-  displayName: string;
-  issuedAt: number;
-}
-
-export interface AdminAuthSession {
-  role: AdminRole;
-  activeViewRole: AdminRole;
-  username: string;
-  displayName: string;
-  issuedAt: number;
-}
-
-export interface DriverAuthSession {
-  role: "driver";
-  username: string;
-  displayName: string;
-  busId?: string;
-  issuedAt: number;
-}
-
-export interface StaffCredentials {
-  generalManager: { username: string; password: string };
-  accountant: { username: string; password: string };
-  driver: { username: string; password: string };
-}
-
-interface CoreConfigState {
-  revision: number;
-  packages: PackageTier[];
-  buses: BusInfo[];
-  promoCodes: PromoCode[];
-  locationRequests: LocationChangeRequest[];
-  installmentRequests: InstallmentRequest[];
-  parentNotifications: ParentNotification[];
-  siteContent: SiteContentConfig;
-  settings: InstitutionalSettings;
-  staffCredentials: StaffCredentials;
-}
-
-export interface NewSubscriptionInput {
-  parentName: string;
-  primaryPhone: string;
-  emergencyPhone?: string;
-  neighborhood: string;
-  lat: number;
-  lng: number;
-  doorImageUrl: string;
-  addressNotes?: string;
-  packageId: string;
-  billingCycle: BillingCycle;
-  paymentMethod: PaymentMethod;
-  declaredTransferAmount?: number;
-  receiptImageUrl?: string;
-  deferredDate?: string;
-  deferredReason?: string;
-  promoCode?: string;
-  students: Array<{
-    fullName: string;
-    grade: string;
-    gender: "ذكر" | "أنثى";
-  }>;
-}
-
-export interface ManualAdminSubscriptionInput {
-  parentName: string;
-  primaryPhone: string;
-  emergencyPhone?: string;
-  neighborhood: string;
-  lat: number;
-  lng: number;
-  doorImageUrl?: string;
-  addressNotes?: string;
-  packageId: string;
-  billingCycle: BillingCycle;
-  paymentMethod: PaymentMethod;
-  paidAmount: number;
-  customTotalAmount?: number;
-  busId?: string;
-  students: Array<{
-    fullName: string;
-    grade: string;
-    gender: "ذكر" | "أنثى";
-  }>;
-}
-
-export interface BulkStudentRowInput {
-  parentName: string;
-  primaryPhone: string;
-  studentName: string;
-  grade: string;
-  gender: "ذكر" | "أنثى";
-  neighborhood: string;
-  busNumber?: string;
-  paidAmount?: number;
-  totalAmount?: number;
-  missingFields?: string[];
-}
-
-interface PricingBreakdown {
-  unitPrice: number;
-  baseAmount: number;
-  siblingDiscountAmount: number;
-  promoDiscountAmount: number;
-  appliedPromoCode?: string;
-  totalAmount: number;
-  studentCount: number;
-}
-
-interface SchoolBusContextValue {
-  isHydrated: boolean;
-  storageWarning: string | null;
-  clearStorageWarning: () => void;
-  settings: InstitutionalSettings;
-  siteContent: SiteContentConfig;
-  packages: PackageTier[];
-  buses: BusInfo[];
-  promoCodes: PromoCode[];
-  subscriptions: Subscription[];
-  locationRequests: LocationChangeRequest[];
-  installmentRequests: InstallmentRequest[];
-  parentNotifications: ParentNotification[];
-  staffCredentials: StaffCredentials;
-  parentAuth: ParentAuthSession | null;
-  adminAuth: AdminAuthSession | null;
-  driverAuth: DriverAuthSession | null;
-  activeParentId: string | null;
-  activeAdminRole: AdminRole;
-  setActiveAdminRole: (role: AdminRole) => void;
-  authenticateParent: (username: string, password: string) => Subscription | null;
-  loginStaff: (
-    portal: "admin" | "driver",
-    username: string,
-    password: string
-  ) => AdminAuthSession | DriverAuthSession | null;
-  logoutParent: () => void;
-  logoutAdmin: () => void;
-  logoutDriver: () => void;
-  updateSiteContent: (updater: (prev: SiteContentConfig) => SiteContentConfig) => void;
-  updateSettings: (updater: (prev: InstitutionalSettings) => InstitutionalSettings) => void;
-  updateStaffCredentials: (
-    target: "generalManager" | "accountant" | "driver",
-    username: string,
-    password: string
-  ) => void;
-  updateParentCredentials: (
-    subscriptionId: string,
-    username: string,
-    password: string
-  ) => void;
-  markAllParentNotificationsRead: (subscriptionId: string) => void;
-  markNotificationRead: (notificationId: string) => void;
-  validatePromoCode: (
-    code: string
-  ) => { valid: boolean; promo?: PromoCode; error?: string };
-  addPromoCode: (input: {
-    code: string;
-    discountPercent: number;
-    expiresAt?: string;
-    maxUses?: number;
-  }) => { ok: boolean; error?: string };
-  togglePromoCodeActive: (promoId: string) => void;
-  deletePromoCode: (promoId: string) => void;
-  calculatePricing: (
-    packageId: string,
-    billingCycle: BillingCycle,
-    studentCount: number,
-    promoCodeInput?: string
-  ) => PricingBreakdown;
-  addSubscription: (input: NewSubscriptionInput) => Subscription;
-  addManualAdminSubscription: (input: ManualAdminSubscriptionInput) => Subscription;
-  approveSubscription: (
-    subscriptionId: string,
-    busIdByStudent?: Record<string, string>
-  ) => Subscription | null;
-  rejectSubscription: (subscriptionId: string, reason?: string) => void;
-  restoreSubscription: (subscriptionId: string) => void;
-  assignStudentBus: (subscriptionId: string, studentId: string, busId: string) => void;
-  recordPayment: (
-    subscriptionId: string,
-    amount: number,
-    method: PaymentMethod,
-    note: string,
-    verifyReceipt?: boolean,
-    customDate?: string
-  ) => void;
-  verifyReceiptOnly: (subscriptionId: string, approved: boolean) => void;
-  submitInstallmentRequest: (input: {
-    subscriptionId: string;
-    amount: number;
-    receiptImageUrl: string;
-    note: string;
-  }) => void;
-  resolveInstallmentRequest: (requestId: string, approve: boolean) => void;
-  addPackage: (pkg: Omit<PackageTier, "id">) => void;
-  updatePackage: (pkg: PackageTier) => void;
-  deletePackage: (packageId: string) => void;
-  addBus: (bus: Omit<BusInfo, "id">) => void;
-  updateBus: (bus: BusInfo) => void;
-  reportStudentAbsence: (
-    subscriptionId: string,
-    studentId: string,
-    absenceType: AbsenceType
-  ) => void;
-  updateDriverStudentStatus: (
-    subscriptionId: string,
-    studentId: string,
-    status: DriverBoardingStatus
-  ) => void;
-  updateParentPhones: (
-    subscriptionId: string,
-    primaryPhone: string,
-    emergencyPhone: string
-  ) => void;
-  submitLocationChangeRequest: (input: {
-    subscriptionId: string;
-    newNeighborhood: string;
-    newLat: number;
-    newLng: number;
-    newDoorImageUrl: string;
-    reason: string;
-  }) => void;
-  resolveLocationChangeRequest: (requestId: string, approve: boolean) => void;
-  importStudentsBulk: (rows: BulkStudentRowInput[]) => {
+interface SmartStudentImporterProps {
+  onImportValidRows: (rows: BulkStudentRowInput[]) => {
     approvedCount: number;
     pendingCount: number;
   };
 }
 
-const SchoolBusContext = createContext<SchoolBusContextValue | null>(null);
+type FieldKey =
+  | "studentName"
+  | "parentName"
+  | "primaryPhone"
+  | "grade"
+  | "gender"
+  | "neighborhood"
+  | "busNumber"
+  | "paidAmount"
+  | "totalAmount";
 
-const DEFAULT_STAFF_CREDENTIALS: StaffCredentials = {
-  generalManager: { username: "admin", password: "1234" },
-  accountant: { username: "acc", password: "1234" },
-  driver: { username: "driver", password: "1234" },
+const FIELD_LABELS: Record<FieldKey, string> = {
+  studentName: "اسم الطالب",
+  parentName: "اسم ولي الأمر",
+  primaryPhone: "رقم الجوال",
+  grade: "الصف الدراسي",
+  gender: "الجنس",
+  neighborhood: "الحي / الموقع",
+  busNumber: "رقم الباص",
+  paidAmount: "المبلغ المدفوع مسبقاً",
+  totalAmount: "إجمالي الرسوم / العقد",
 };
 
-const getDefaultCoreState = (): CoreConfigState => ({
-  revision: 1,
-  packages: INITIAL_PACKAGES,
-  buses: INITIAL_BUSES,
-  promoCodes: [],
-  locationRequests: INITIAL_LOCATION_REQUESTS,
-  installmentRequests: INITIAL_INSTALLMENT_REQUESTS,
-  parentNotifications: INITIAL_PARENT_NOTIFICATIONS,
-  siteContent: INITIAL_SITE_CONTENT,
-  settings: INSTITUTIONAL_SETTINGS,
-  staffCredentials: DEFAULT_STAFF_CREDENTIALS,
-});
-
-const LEGACY_WEBP_MAP: Record<string, string> = {
-  "/hero-1.png": "/hero-1.webp",
-  "/hero-2.png": "/hero-2.webp",
-  "/hero-3.png": "/hero-3.webp",
-  "/door-sample.png": "/door-sample.webp",
-};
-
-function migrateLegacyImagePath(url?: string): string {
-  if (!url) return "";
-  return LEGACY_WEBP_MAP[url] ?? url;
+function normalizeHeader(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[_-]+/g, " ")
+    .trim();
 }
 
-function normalizeSubscription(sub: Subscription): Subscription {
-  return {
-    ...sub,
-    doorImageUrl: migrateLegacyImagePath(sub.doorImageUrl),
-    receiptImageUrl: sub.receiptImageUrl
-      ? migrateLegacyImagePath(sub.receiptImageUrl)
-      : undefined,
-  };
-}
-
-function normalizeCoreState(
-  parsed: Partial<CoreConfigState> | null | undefined
-): CoreConfigState {
-  if (!parsed || typeof parsed !== "object") return getDefaultCoreState();
-  const rawSite = parsed.siteContent
-    ? {
-        ...INITIAL_SITE_CONTENT,
-        ...parsed.siteContent,
-        servicePillars: parsed.siteContent.servicePillars?.length
-          ? parsed.siteContent.servicePillars
-          : INITIAL_SITE_CONTENT.servicePillars,
-      }
-    : INITIAL_SITE_CONTENT;
-  const siteContent: SiteContentConfig = {
-    ...rawSite,
-    ctaBackgroundImage: migrateLegacyImagePath(rawSite.ctaBackgroundImage),
-    heroSlides: (rawSite.heroSlides ?? INITIAL_SITE_CONTENT.heroSlides).map((s) => ({
-      ...s,
-      image: migrateLegacyImagePath(s.image),
-    })),
-    photoCards: (rawSite.photoCards ?? INITIAL_SITE_CONTENT.photoCards).map((c) => ({
-      ...c,
-      image: migrateLegacyImagePath(c.image),
-    })),
-    servicePillars: (rawSite.servicePillars ?? []).map((p) => ({
-      ...p,
-      image: migrateLegacyImagePath(p.image),
-    })),
+function detectColumnMapping(headers: string[]): Record<FieldKey, string> {
+  const mapping: Record<FieldKey, string> = {
+    studentName: "",
+    parentName: "",
+    primaryPhone: "",
+    grade: "",
+    gender: "",
+    neighborhood: "",
+    busNumber: "",
+    paidAmount: "",
+    totalAmount: "",
   };
 
-  return {
-    revision: typeof parsed.revision === "number" ? parsed.revision : 1,
-    packages: Array.isArray(parsed.packages) ? parsed.packages : INITIAL_PACKAGES,
-    buses: Array.isArray(parsed.buses) ? parsed.buses : INITIAL_BUSES,
-    promoCodes: Array.isArray(parsed.promoCodes) ? parsed.promoCodes : [],
-    locationRequests: (parsed.locationRequests ?? []).map((req) => ({
-      ...req,
-      newDoorImageUrl: migrateLegacyImagePath(req.newDoorImageUrl),
-    })),
-    installmentRequests: (parsed.installmentRequests ?? []).map((req) => ({
-      ...req,
-      receiptImageUrl: migrateLegacyImagePath(req.receiptImageUrl),
-    })),
-    parentNotifications: parsed.parentNotifications ?? [],
-    siteContent,
-    settings: parsed.settings ?? INSTITUTIONAL_SETTINGS,
-    staffCredentials: parsed.staffCredentials ?? DEFAULT_STAFF_CREDENTIALS,
-  };
-}
+  const usedHeaders = new Set<string>();
 
-function stripUndefinedDeep<T>(value: T): T {
-  if (Array.isArray(value)) {
-    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
-  }
-  if (value !== null && typeof value === "object") {
-    const result: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (v !== undefined) {
-        result[k] = stripUndefinedDeep(v);
+  const pickByKeywords = (
+    keywords: string[],
+    excludeKeywords: string[] = []
+  ): string => {
+    for (const raw of headers) {
+      if (usedHeaders.has(raw)) continue;
+      const norm = normalizeHeader(raw);
+      if (excludeKeywords.some((ex) => norm.includes(ex))) continue;
+      if (keywords.some((kw) => norm.includes(kw))) {
+        usedHeaders.add(raw);
+        return raw;
       }
     }
-    return result as T;
-  }
-  return value;
+    return "";
+  };
+
+  mapping.parentName = pickByKeywords([
+    "ولي الامر",
+    "ولي",
+    "الاب",
+    "والد",
+    "parent",
+    "guardian",
+    "father",
+  ]);
+  mapping.studentName = pickByKeywords(
+    ["اسم الطالب", "الطالب", "طالب", "student", "اسم", "name"],
+    ["ولي", "parent", "guardian", "الاب", "صف"]
+  );
+  mapping.primaryPhone = pickByKeywords([
+    "جوال",
+    "هاتف",
+    "موبايل",
+    "تلفون",
+    "رقم",
+    "phone",
+    "mobile",
+    "tel",
+  ]);
+  mapping.grade = pickByKeywords([
+    "صف",
+    "مرحله",
+    "الصف",
+    "grade",
+    "level",
+    "class",
+  ]);
+  mapping.gender = pickByKeywords(["جنس", "نوع", "gender", "sex"]);
+  mapping.neighborhood = pickByKeywords([
+    "حي",
+    "موقع",
+    "عنوان",
+    "منطقه",
+    "neighborhood",
+    "district",
+    "address",
+    "location",
+  ]);
+  mapping.busNumber = pickByKeywords(["باص", "حافله", "مسار", "bus", "route"]);
+  mapping.paidAmount = pickByKeywords([
+    "مدفوع",
+    "دفع",
+    "حاسب",
+    "مسدد",
+    "واصل",
+    "paid",
+    "amount",
+  ]);
+  mapping.totalAmount = pickByKeywords([
+    "اجمالي",
+    "رسوم",
+    "عقد",
+    "مطلوب",
+    "total",
+    "fee",
+  ]);
+
+  return mapping;
 }
 
-function readIsolatedAuth<T>(key: string): T | null {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return null;
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
+export function SmartStudentImporter({
+  onImportValidRows,
+}: SmartStudentImporterProps) {
+  const [fileName, setFileName] = useState("");
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [rawRows, setRawRows] = useState<Array<Record<string, unknown>>>([]);
+  const [mapping, setMapping] = useState<Record<FieldKey, string>>({
+    studentName: "",
+    parentName: "",
+    primaryPhone: "",
+    grade: "",
+    gender: "",
+    neighborhood: "",
+    busNumber: "",
+    paidAmount: "",
+    totalAmount: "",
+  });
+  const [parsing, setParsing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [importSuccess, setImportSuccess] = useState("");
 
-function writeIsolatedAuth<T>(key: string, value: T | null) {
-  try {
-    if (value === null) {
-      window.localStorage.removeItem(key);
-    } else {
-      window.localStorage.setItem(key, JSON.stringify(value));
+  const handleDownloadCsvTemplate = () => {
+    const csvContent =
+      "\uFEFF" +
+      [
+        "ولي الأمر,الجوال,اسم الطالب,الصف,الجنس,الحي,الباص,المدفوع,الإجمالي",
+        "عبدالله فهد الدوسري,0501234567,سلمان عبدالله فهد الدوسري,الرابع الابتدائي,ذكر,حي الفهد,باص 1,1000,1550",
+        "نورة سعد القحطاني,0557654321,ريم سعد القحطاني,KG2 (كي جي تو),أنثى,حي العريسة,باص 2,1550,1550",
+      ].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "cds-students-template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSelectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setErrorMsg("");
+    setImportSuccess("");
+
+    const check = validateSpreadsheetFile(file);
+    if (!check.valid) {
+      setErrorMsg(check.error || "صيغة الملف غير صالحة.");
+      return;
     }
-  } catch {
-    // Ignore storage errors
-  }
-}
 
-export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
-  const [coreState, setCoreState] = useState<CoreConfigState>(getDefaultCoreState);
-  const coreRef = useRef<CoreConfigState>(coreState);
-  coreRef.current = coreState;
-
-  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
-  const subsRef = useRef<Subscription[]>(subscriptions);
-  subsRef.current = subscriptions;
-
-  const [parentAuth, setParentAuth] = useState<ParentAuthSession | null>(null);
-  const [adminAuth, setAdminAuth] = useState<AdminAuthSession | null>(null);
-  const [driverAuth, setDriverAuth] = useState<DriverAuthSession | null>(null);
-
-  const [isHydrated, setIsHydrated] = useState(false);
-  const [storageWarning, setStorageWarning] = useState<string | null>(null);
-  const migratedLegacySubsRef = useRef(false);
-  const auto27thProcessedRef = useRef(false);
-
-  useEffect(() => {
+    setParsing(true);
     try {
-      setParentAuth(readIsolatedAuth<ParentAuthSession>(PARENT_AUTH_KEY));
-      setAdminAuth(readIsolatedAuth<AdminAuthSession>(ADMIN_AUTH_KEY));
-      setDriverAuth(readIsolatedAuth<DriverAuthSession>(DRIVER_AUTH_KEY));
-    } catch {
-      // Ignore
-    }
-
-    const coreDocRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
-    const subsColRef = collection(db, SUBSCRIPTIONS_COLLECTION);
-
-    let coreLoaded = false;
-    let subsLoaded = false;
-    const checkHydrated = () => {
-      if (coreLoaded && subsLoaded) {
-        setIsHydrated(true);
-      }
-    };
-
-    const unsubCore = onSnapshot(
-      coreDocRef,
-      (snapshot) => {
-        if (snapshot.exists()) {
-          const rawData = snapshot.data() as Partial<CoreConfigState> & {
-            subscriptions?: Subscription[];
-          };
-          const normalized = normalizeCoreState(rawData);
-          coreRef.current = normalized;
-          setCoreState(normalized);
-
-          if (
-            Array.isArray(rawData.subscriptions) &&
-            rawData.subscriptions.length > 0 &&
-            !migratedLegacySubsRef.current
-          ) {
-            migratedLegacySubsRef.current = true;
-            const batch = writeBatch(db);
-            for (const legacySub of rawData.subscriptions) {
-              const cleanSub = stripUndefinedDeep(normalizeSubscription(legacySub));
-              batch.set(doc(db, SUBSCRIPTIONS_COLLECTION, cleanSub.id), cleanSub);
-            }
-            batch.set(coreDocRef, stripUndefinedDeep(normalized));
-            batch.commit().catch(console.error);
+      const XLSX = await import("xlsx");
+      const buffer = await file.arrayBuffer();
+      const isCsv = file.name.toLowerCase().endsWith(".csv");
+      let workbook;
+      if (isCsv) {
+        const bytes = new Uint8Array(buffer);
+        let text = new TextDecoder("utf-8").decode(bytes);
+        if (text.includes("\uFFFD")) {
+          try {
+            text = new TextDecoder("windows-1256").decode(bytes);
+          } catch {
+            // Keep UTF-8 text if windows-1256 decoder unavailable
           }
-        } else {
-          const initialCore = stripUndefinedDeep(getDefaultCoreState());
-          setDoc(coreDocRef, initialCore).catch(() => {});
         }
-        coreLoaded = true;
-        setStorageWarning(null);
-        checkHydrated();
-      },
-      (error) => {
-        console.error("Firestore core sync error:", error);
-        setStorageWarning("تعذر الاتصال الفوري بالسحابة، يتم العرض من النسخة المؤقتة.");
-        coreLoaded = true;
-        checkHydrated();
-      }
-    );
-
-    const unsubSubs = onSnapshot(
-      subsColRef,
-      (querySnap) => {
-        const list: Subscription[] = [];
-        querySnap.forEach((docSnap) => {
-          list.push(normalizeSubscription(docSnap.data() as Subscription));
-        });
-        list.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-        subsRef.current = list;
-        setSubscriptions(list);
-        try {
-          window.localStorage.setItem(STORAGE_BACKUP_KEY, JSON.stringify(list));
-        } catch {
-          // Ignore local cache quota
-        }
-        subsLoaded = true;
-        checkHydrated();
-      },
-      (error) => {
-        console.error("Firestore subscriptions sync error:", error);
-        subsLoaded = true;
-        checkHydrated();
-      }
-    );
-
-    const onStorage = (ev: StorageEvent) => {
-      if (ev.key === PARENT_AUTH_KEY) {
-        setParentAuth(readIsolatedAuth<ParentAuthSession>(PARENT_AUTH_KEY));
-      } else if (ev.key === ADMIN_AUTH_KEY) {
-        setAdminAuth(readIsolatedAuth<AdminAuthSession>(ADMIN_AUTH_KEY));
-      } else if (ev.key === DRIVER_AUTH_KEY) {
-        setDriverAuth(readIsolatedAuth<DriverAuthSession>(DRIVER_AUTH_KEY));
-      }
-    };
-
-    window.addEventListener("storage", onStorage);
-    return () => {
-      unsubCore();
-      unsubSubs();
-      window.removeEventListener("storage", onStorage);
-    };
-  }, []);
-
-  // Automatic 27th-of-the-Month Installment Reminder Engine
-  useEffect(() => {
-    if (!isHydrated || auto27thProcessedRef.current) return;
-    const todayISO = getRiyadhDateISO();
-    const [yearStr, monthStr, dayStr] = todayISO.split("-");
-    if (Number(dayStr) !== 27) return;
-
-    const currentMonthKey = `${yearStr}-${monthStr}`;
-    const dueSubs = subsRef.current.filter(
-      (s) =>
-        s.status === "approved" &&
-        s.remainingAmount > 0 &&
-        s.last27thReminderMonth !== currentMonthKey
-    );
-
-    if (dueSubs.length === 0) return;
-    auto27thProcessedRef.current = true;
-
-    const batch = writeBatch(db);
-    const generatedNotifs: ParentNotification[] = [];
-    const nowIso = new Date().toISOString();
-
-    for (const sub of dueSubs) {
-      const updatedSub = stripUndefinedDeep({
-        ...sub,
-        last27thReminderMonth: currentMonthKey,
-        nextInstallmentDate: todayISO,
-      });
-      batch.set(doc(db, SUBSCRIPTIONS_COLLECTION, sub.id), updatedSub);
-
-      generatedNotifs.push({
-        id: `notif-27-${sub.id}-${currentMonthKey}`,
-        subscriptionId: sub.id,
-        type: "payment",
-        title: "تذكير تلقائي: موعد استحقاق قسط اليوم (27)",
-        message: `نذكركم بأن اليوم 27 من الشهر هو موعد سداد قسط النقل المدرسي، والمبلغ المتبقي هو ${sub.remainingAmount.toLocaleString(
-          "en-US"
-        )} ر.س. يمكنكم التحويل ورفع الإيصال من تبويب (المالية والأقساط).`,
-        createdAt: nowIso,
-        read: false,
-      });
-    }
-
-    batch.commit().catch(console.error);
-
-    const base = coreRef.current;
-    const nextCore = stripUndefinedDeep({
-      ...base,
-      revision: base.revision + 1,
-      parentNotifications: [...generatedNotifs, ...base.parentNotifications],
-    });
-    coreRef.current = nextCore;
-    setCoreState(nextCore);
-    setDoc(doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID), nextCore).catch(
-      console.error
-    );
-  }, [isHydrated, subscriptions]);
-
-  const commitCoreUpdate = useCallback(
-    (updater: (prev: CoreConfigState) => CoreConfigState) => {
-      const base = coreRef.current;
-      const next = stripUndefinedDeep({
-        ...updater(base),
-        revision: base.revision + 1,
-      });
-      coreRef.current = next;
-      setCoreState(next);
-
-      const coreDocRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
-      setDoc(coreDocRef, next)
-        .then(() => setStorageWarning(null))
-        .catch((err) => {
-          console.error("Failed to save core config:", err);
-          setStorageWarning("تعذر حفظ الإعدادات في السحابة، تحقق من الاتصال بالإنترنت.");
-        });
-    },
-    []
-  );
-
-  const persistSingleSubscription = useCallback((sub: Subscription) => {
-    const cleanSub = stripUndefinedDeep(sub);
-    setSubscriptions((prev) => {
-      const exists = prev.some((s) => s.id === cleanSub.id);
-      const updated = exists
-        ? prev.map((s) => (s.id === cleanSub.id ? cleanSub : s))
-        : [cleanSub, ...prev];
-      subsRef.current = updated;
-      return updated;
-    });
-
-    const subDocRef = doc(db, SUBSCRIPTIONS_COLLECTION, cleanSub.id);
-    setDoc(subDocRef, cleanSub)
-      .then(() => setStorageWarning(null))
-      .catch((err) => {
-        console.error("Failed to save subscription:", err);
-        setStorageWarning(
-          "تعذر حفظ بيانات الاشتراك في السحابة (تأكد من الاتصال بالإنترنت أو حجم الصور)."
-        );
-      });
-  }, []);
-
-  const clearStorageWarning = useCallback(() => setStorageWarning(null), []);
-
-  const validatePromoCode = useCallback(
-    (codeInput: string): { valid: boolean; promo?: PromoCode; error?: string } => {
-      const cleanCode = sanitizeText(codeInput, 40).toUpperCase().replace(/\s+/g, "");
-      if (!cleanCode) {
-        return { valid: false, error: "يرجى إدخال رمز الكوبون أولاً." };
-      }
-
-      const promo = coreRef.current.promoCodes.find(
-        (p) => p.code.trim().toUpperCase() === cleanCode
-      );
-      if (!promo) {
-        return { valid: false, error: "كود الخصم المدخل غير صحيح." };
-      }
-      if (!promo.active) {
-        return { valid: false, error: "تم إيقاف العمل بهذا الكوبون من قبل الإدارة." };
-      }
-      if (promo.expiresAt) {
-        const today = getRiyadhDateISO();
-        if (today > promo.expiresAt) {
-          return {
-            valid: false,
-            error: `انتهت صلاحية هذا الكوبون بتاريخ ${promo.expiresAt}.`,
-          };
-        }
-      }
-      if (
-        typeof promo.maxUses === "number" &&
-        promo.maxUses > 0 &&
-        promo.usedCount >= promo.maxUses
-      ) {
-        return {
-          valid: false,
-          error: "عذراً، اكتمل الحد الأقصى لعدد المستفيدين من هذا الكوبون.",
-        };
-      }
-
-      return { valid: true, promo };
-    },
-    []
-  );
-
-  const addPromoCode = useCallback(
-    (input: {
-      code: string;
-      discountPercent: number;
-      expiresAt?: string;
-      maxUses?: number;
-    }): { ok: boolean; error?: string } => {
-      const cleanCode = sanitizeText(input.code, 40)
-        .toUpperCase()
-        .replace(/\s+/g, "");
-      if (!cleanCode) {
-        return { ok: false, error: "يرجى إدخال رمز الكوبون." };
-      }
-      const pct = Math.round(Number(input.discountPercent) || 0);
-      if (pct < 1 || pct > 100) {
-        return { ok: false, error: "نسبة الخصم يجب أن تكون بين 1% و 100%." };
-      }
-
-      const exists = coreRef.current.promoCodes.some(
-        (p) => p.code.trim().toUpperCase() === cleanCode
-      );
-      if (exists) {
-        return { ok: false, error: "يوجد كوبون مسجل بنفس الرمز مسبقاً." };
-      }
-
-      const cleanExpires =
-        input.expiresAt && input.expiresAt.trim()
-          ? sanitizeText(input.expiresAt, 20)
-          : undefined;
-      const cleanMaxUses =
-        typeof input.maxUses === "number" && input.maxUses > 0
-          ? Math.round(input.maxUses)
-          : undefined;
-
-      const newPromo: PromoCode = {
-        id: `promo-${Date.now()}`,
-        code: cleanCode,
-        discountPercent: pct,
-        expiresAt: cleanExpires,
-        maxUses: cleanMaxUses,
-        usedCount: 0,
-        usedBy: [],
-        active: true,
-        createdAt: new Date().toISOString(),
-      };
-
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        promoCodes: [newPromo, ...prev.promoCodes],
-      }));
-
-      return { ok: true };
-    },
-    [commitCoreUpdate]
-  );
-
-  const togglePromoCodeActive = useCallback(
-    (promoId: string) => {
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        promoCodes: prev.promoCodes.map((p) =>
-          p.id === promoId ? { ...p, active: !p.active } : p
-        ),
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const deletePromoCode = useCallback(
-    (promoId: string) => {
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        promoCodes: prev.promoCodes.filter((p) => p.id !== promoId),
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const calculatePricing = useCallback(
-    (
-      packageId: string,
-      billingCycle: BillingCycle,
-      studentCount: number,
-      promoCodeInput?: string
-    ): PricingBreakdown => {
-      const pkgs = coreRef.current.packages;
-      const pkg = pkgs.find((p) => p.id === packageId) ?? pkgs[0];
-      const count = Math.max(1, studentCount);
-      if (!pkg) {
-        return {
-          unitPrice: 0,
-          baseAmount: 0,
-          siblingDiscountAmount: 0,
-          promoDiscountAmount: 0,
-          totalAmount: 0,
-          studentCount: count,
-        };
-      }
-
-      const unitPrice =
-        billingCycle === "monthly"
-          ? pkg.monthlyPrice
-          : billingCycle === "term"
-          ? pkg.termPrice
-          : pkg.annualPrice;
-
-      const baseAmount = unitPrice * count;
-      const extraChildren = Math.max(0, count - 1);
-      const siblingDiscountAmount = Math.round(
-        extraChildren * unitPrice * (pkg.siblingDiscountPercent / 100)
-      );
-      const afterSibling = Math.max(0, baseAmount - siblingDiscountAmount);
-
-      let promoDiscountAmount = 0;
-      let appliedPromoCode: string | undefined = undefined;
-
-      if (promoCodeInput && promoCodeInput.trim()) {
-        const check = validatePromoCode(promoCodeInput);
-        if (check.valid && check.promo) {
-          promoDiscountAmount = Math.round(
-            afterSibling * (check.promo.discountPercent / 100)
-          );
-          appliedPromoCode = check.promo.code;
-        }
-      }
-
-      const totalAmount = Math.max(0, afterSibling - promoDiscountAmount);
-
-      return {
-        unitPrice,
-        baseAmount,
-        siblingDiscountAmount,
-        promoDiscountAmount,
-        appliedPromoCode,
-        totalAmount,
-        studentCount: count,
-      };
-    },
-    [validatePromoCode]
-  );
-
-  const addSubscription = useCallback(
-    (input: NewSubscriptionInput): Subscription => {
-      const pricing = calculatePricing(
-        input.packageId,
-        input.billingCycle,
-        input.students.length,
-        input.promoCode
-      );
-
-      const now = new Date();
-      const cashDeadlineDate = getRiyadhFutureDateISO(2);
-      const next27thDate = getNext27thRiyadhISO();
-
-      const refNum = Math.floor(200 + Math.random() * 799);
-      const ts = Date.now();
-      const newId = `sub-${ts}`;
-
-      const students: StudentRecord[] = input.students.map((s, idx) => ({
-        id: `stu-${ts}-${idx + 1}`,
-        fullName: sanitizeText(s.fullName, 120),
-        grade: sanitizeText(s.grade, 60),
-        gender: s.gender === "أنثى" ? "أنثى" : "ذكر",
-        dailyAbsence: "none",
-        driverStatus: "waiting",
-      }));
-
-      const safePhone = normalizeSaudiPhone(input.primaryPhone);
-      const safeEmergency = input.emergencyPhone
-        ? normalizeSaudiPhone(input.emergencyPhone)
-        : "";
-      const cleanParentName = sanitizeText(input.parentName, 120);
-      const refCode = `CDS-2026-${refNum}`;
-
-      const cleanDeclaredTransfer =
-        input.paymentMethod === "bank_transfer" &&
-        typeof input.declaredTransferAmount === "number" &&
-        input.declaredTransferAmount > 0
-          ? Math.min(pricing.totalAmount, Math.round(input.declaredTransferAmount))
-          : undefined;
-
-      const newSub: Subscription = {
-        id: newId,
-        referenceCode: refCode,
-        createdAt: now.toISOString(),
-        status: "pending_review",
-        parentName: cleanParentName,
-        primaryPhone: safePhone,
-        emergencyPhone: safeEmergency,
-        neighborhood: sanitizeText(input.neighborhood, 80),
-        lat: Number.isFinite(input.lat) ? input.lat : 17.532962,
-        lng: Number.isFinite(input.lng) ? input.lng : 44.213658,
-        doorImageUrl: isSafeImageUrl(input.doorImageUrl)
-          ? input.doorImageUrl
-          : "/door-sample.webp",
-        addressNotes: input.addressNotes
-          ? sanitizeText(input.addressNotes, 180)
-          : undefined,
-        packageId: input.packageId,
-        billingCycle: input.billingCycle,
-        paymentMethod: input.paymentMethod,
-        declaredTransferAmount: cleanDeclaredTransfer,
-        receiptImageUrl: isSafeImageUrl(input.receiptImageUrl)
-          ? input.receiptImageUrl
-          : undefined,
-        receiptVerified: false,
-        cashDeadline: input.paymentMethod === "cash_48h" ? cashDeadlineDate : undefined,
-        deferredDate:
-          input.paymentMethod === "deferred_end_month"
-            ? input.deferredDate
-            : undefined,
-        deferredReason:
-          input.paymentMethod === "deferred_end_month" && input.deferredReason
-            ? sanitizeText(input.deferredReason, 180)
-            : undefined,
-        promoCode: pricing.appliedPromoCode,
-        promoDiscountAmount: pricing.promoDiscountAmount,
-        baseAmount: pricing.baseAmount,
-        siblingDiscountAmount: pricing.siblingDiscountAmount,
-        totalAmount: pricing.totalAmount,
-        paidAmount: 0,
-        remainingAmount: pricing.totalAmount,
-        nextInstallmentDate:
-          input.paymentMethod === "deferred_end_month" && input.deferredDate
-            ? input.deferredDate
-            : input.paymentMethod === "cash_48h"
-            ? cashDeadlineDate
-            : next27thDate,
-        paymentHistory: [],
-        students,
-      };
-
-      persistSingleSubscription(newSub);
-
-      if (pricing.appliedPromoCode) {
-        const appliedCode = pricing.appliedPromoCode;
-        const today = getRiyadhDateISO();
-        commitCoreUpdate((prev) => ({
-          ...prev,
-          promoCodes: prev.promoCodes.map((p) => {
-            if (p.code.trim().toUpperCase() !== appliedCode) return p;
-            const nextUsedCount = p.usedCount + 1;
-            const reachedLimit =
-              typeof p.maxUses === "number" &&
-              p.maxUses > 0 &&
-              nextUsedCount >= p.maxUses;
-            return {
-              ...p,
-              usedCount: nextUsedCount,
-              active: reachedLimit ? false : p.active,
-              usedBy: [
-                {
-                  subscriptionId: newId,
-                  referenceCode: refCode,
-                  parentName: cleanParentName,
-                  primaryPhone: safePhone,
-                  discountAmount: pricing.promoDiscountAmount,
-                  usedAt: today,
-                },
-                ...(p.usedBy ?? []),
-              ],
-            };
-          }),
-        }));
-      }
-
-      return newSub;
-    },
-    [calculatePricing, commitCoreUpdate, persistSingleSubscription]
-  );
-
-  const addManualAdminSubscription = useCallback(
-    (input: ManualAdminSubscriptionInput): Subscription => {
-      const pricing = calculatePricing(
-        input.packageId,
-        input.billingCycle,
-        input.students.length
-      );
-      const finalTotal =
-        typeof input.customTotalAmount === "number" && input.customTotalAmount > 0
-          ? Math.round(input.customTotalAmount)
-          : pricing.totalAmount;
-      const finalPaid = Math.min(
-        finalTotal,
-        Math.max(0, Math.round(Number(input.paidAmount) || 0))
-      );
-      const finalRemaining = Math.max(0, finalTotal - finalPaid);
-
-      const now = new Date();
-      const todayISO = getRiyadhDateISO();
-      const next27thDate = getNext27thRiyadhISO();
-      const ts = Date.now();
-      const refNum = Math.floor(200 + Math.random() * 799);
-      const newId = `sub-man-${ts}`;
-      const refCode = `CDS-MAN-${refNum}`;
-
-      const safePhone = normalizeSaudiPhone(input.primaryPhone);
-      const safeEmergency = input.emergencyPhone
-        ? normalizeSaudiPhone(input.emergencyPhone)
-        : "";
-      const cleanParentName = sanitizeText(input.parentName, 120);
-      const assignedBusId = input.busId || coreRef.current.buses[0]?.id;
-
-      const students: StudentRecord[] = input.students.map((s, idx) => ({
-        id: `stu-man-${ts}-${idx + 1}`,
-        fullName: sanitizeText(s.fullName, 120),
-        grade: sanitizeText(s.grade, 60),
-        gender: s.gender === "أنثى" ? "أنثى" : "ذكر",
-        busId: assignedBusId,
-        dailyAbsence: "none",
-        driverStatus: "waiting",
-      }));
-
-      const newSub: Subscription = {
-        id: newId,
-        referenceCode: refCode,
-        createdAt: now.toISOString(),
-        status: "approved",
-        parentName: cleanParentName,
-        primaryPhone: safePhone,
-        emergencyPhone: safeEmergency,
-        neighborhood: sanitizeText(input.neighborhood, 80),
-        lat: Number.isFinite(input.lat) ? input.lat : 17.532962,
-        lng: Number.isFinite(input.lng) ? input.lng : 44.213658,
-        doorImageUrl: isSafeImageUrl(input.doorImageUrl)
-          ? input.doorImageUrl!
-          : "/door-sample.webp",
-        addressNotes: input.addressNotes
-          ? sanitizeText(input.addressNotes, 180)
-          : undefined,
-        packageId: input.packageId,
-        billingCycle: input.billingCycle,
-        paymentMethod: input.paymentMethod,
-        receiptVerified: finalPaid > 0,
-        username: safePhone,
-        password: "1234",
-        baseAmount: finalTotal,
-        siblingDiscountAmount: pricing.siblingDiscountAmount,
-        totalAmount: finalTotal,
-        paidAmount: finalPaid,
-        remainingAmount: finalRemaining,
-        nextInstallmentDate:
-          finalRemaining === 0 ? "مدفوع بالكامل" : next27thDate,
-        paymentHistory:
-          finalPaid > 0
-            ? [
-                {
-                  id: `pay-${ts}`,
-                  date: todayISO,
-                  amount: finalPaid,
-                  method: input.paymentMethod,
-                  note: "دفعة مسجلة عند التسجيل اليدوي في الإدارة",
-                  recordedBy: "المدير العام",
-                },
-              ]
-            : [],
-        students,
-      };
-
-      persistSingleSubscription(newSub);
-
-      const newNotification: ParentNotification = {
-        id: `notif-${ts}`,
-        subscriptionId: newSub.id,
-        type: "approved",
-        title: "تم تسجيل واعتماد اشتراككم في الإدارة",
-        message: `أهلاً بك أ. ${cleanParentName}، تم تسجيل اشتراكك (${refCode}) وتفعيل حسابك في البوابة بنجاح.`,
-        createdAt: now.toISOString(),
-        read: false,
-      };
-
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        parentNotifications: [newNotification, ...prev.parentNotifications],
-      }));
-
-      return newSub;
-    },
-    [calculatePricing, commitCoreUpdate, persistSingleSubscription]
-  );
-
-  const approveSubscription = useCallback(
-    (
-      subscriptionId: string,
-      busIdByStudent?: Record<string, string>
-    ): Subscription | null => {
-      const targetSub = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!targetSub) return null;
-
-      const defaultBusId = coreRef.current.buses[0]?.id;
-      const cleanPhone =
-        normalizeSaudiPhone(targetSub.primaryPhone) || targetSub.primaryPhone.trim();
-      const generatedUsername = targetSub.username || cleanPhone;
-      const generatedPassword = targetSub.password || "1234";
-      const next27thDate = getNext27thRiyadhISO();
-
-      const hasTransferReceipt =
-        targetSub.paymentMethod === "bank_transfer" &&
-        Boolean(targetSub.receiptImageUrl);
-      const declaredAmt =
-        typeof targetSub.declaredTransferAmount === "number" &&
-        targetSub.declaredTransferAmount > 0
-          ? Math.min(targetSub.totalAmount, targetSub.declaredTransferAmount)
-          : targetSub.totalAmount;
-
-      const autoPaid =
-        hasTransferReceipt && targetSub.paidAmount === 0
-          ? declaredAmt
-          : targetSub.paidAmount;
-      const autoRemaining = Math.max(0, targetSub.totalAmount - autoPaid);
-
-      const updatedSub: Subscription = {
-        ...targetSub,
-        status: "approved",
-        rejectionReason: undefined,
-        missingFields: undefined,
-        username: generatedUsername,
-        password: generatedPassword,
-        receiptVerified: hasTransferReceipt ? true : targetSub.receiptVerified,
-        paidAmount: autoPaid,
-        remainingAmount: autoRemaining,
-        nextInstallmentDate:
-          autoRemaining === 0 ? "مدفوع بالكامل" : next27thDate,
-        paymentHistory:
-          hasTransferReceipt && targetSub.paymentHistory.length === 0 && autoPaid > 0
-            ? [
-                {
-                  id: `pay-${Date.now()}`,
-                  date: getRiyadhDateISO(),
-                  amount: autoPaid,
-                  method: "bank_transfer",
-                  note:
-                    autoRemaining > 0
-                      ? `اعتماد دفعة تحويل جزئية (${autoPaid} ر.س) والمتبقي يستحق 27 الشهر`
-                      : "اعتماد الحوالة البنكية كاملة عند تفعيل الاشتراك",
-                  recordedBy: "المدير العام",
-                },
-              ]
-            : targetSub.paymentHistory,
-        students: targetSub.students.map((stu) => ({
-          ...stu,
-          busId: busIdByStudent?.[stu.id] || stu.busId || defaultBusId,
-        })),
-      };
-
-      persistSingleSubscription(updatedSub);
-
-      const busNames = updatedSub.students
-        .map((st) => coreRef.current.buses.find((b) => b.id === st.busId)?.busNumber)
-        .filter(Boolean)
-        .join("، ");
-
-      const newNotification: ParentNotification = {
-        id: `notif-${Date.now()}`,
-        subscriptionId: updatedSub.id,
-        type: "approved",
-        title: "تم قبول واعتماد اشتراككم",
-        message: `تم قبول طلب الاشتراك (${updatedSub.referenceCode}) وتوزيع الأبناء على (${
-          busNames || "الحافلة المخصصة"
-        }) وإرسال بيانات السائق وموقع المنزل له.`,
-        createdAt: new Date().toISOString(),
-        read: false,
-      };
-
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        parentNotifications: [newNotification, ...prev.parentNotifications],
-      }));
-
-      return updatedSub;
-    },
-    [commitCoreUpdate, persistSingleSubscription]
-  );
-
-  const rejectSubscription = useCallback(
-    (subscriptionId: string, reason?: string) => {
-      const target = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!target) return;
-
-      const cleanReason = reason ? sanitizeText(reason, 200) : "";
-      persistSingleSubscription({
-        ...target,
-        status: "rejected",
-        rejectionReason: cleanReason || "مراجعة إدارية",
-      });
-
-      const notif: ParentNotification = {
-        id: `notif-${Date.now()}`,
-        subscriptionId: target.id,
-        type: "rejected",
-        title: "تعذر قبول طلب الاشتراك",
-        message: cleanReason
-          ? `نعتذر لعدم قبول الطلب (${target.referenceCode}). السبب: ${cleanReason}`
-          : `نعتذر لعدم قبول الطلب (${target.referenceCode})، يرجى مراجعة الإدارة أو تصحيح البيانات.`,
-        createdAt: new Date().toISOString(),
-        read: false,
-      };
-
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        parentNotifications: [notif, ...prev.parentNotifications],
-      }));
-    },
-    [commitCoreUpdate, persistSingleSubscription]
-  );
-
-  const restoreSubscription = useCallback(
-    (subscriptionId: string) => {
-      const target = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!target) return;
-      persistSingleSubscription({
-        ...target,
-        status: "pending_review",
-        rejectionReason: undefined,
-      });
-    },
-    [persistSingleSubscription]
-  );
-
-  const assignStudentBus = useCallback(
-    (subscriptionId: string, studentId: string, busId: string) => {
-      const target = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!target) return;
-      persistSingleSubscription({
-        ...target,
-        students: target.students.map((stu) =>
-          stu.id === studentId ? { ...stu, busId } : stu
-        ),
-      });
-    },
-    [persistSingleSubscription]
-  );
-
-  const recordPayment = useCallback(
-    (
-      subscriptionId: string,
-      amount: number,
-      method: PaymentMethod,
-      note: string,
-      verifyReceipt?: boolean,
-      customDate?: string
-    ) => {
-      if (amount <= 0 || !Number.isFinite(amount)) return;
-      const target = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!target) return;
-
-      const payDate = sanitizeText(customDate || "", 20) || getRiyadhDateISO();
-      const cleanNote = sanitizeText(note, 180) || "دفعة مسجلة";
-      const recorderLabel =
-        adminAuth?.activeViewRole === "accountant" || adminAuth?.role === "accountant"
-          ? "المحاسب المالي"
-          : "المدير العام";
-
-      const nextPaid = Math.min(target.totalAmount, target.paidAmount + amount);
-      const nextRemaining = Math.max(0, target.totalAmount - nextPaid);
-      const next27thDate = getNext27thRiyadhISO();
-
-      persistSingleSubscription({
-        ...target,
-        paidAmount: nextPaid,
-        remainingAmount: nextRemaining,
-        receiptVerified: verifyReceipt ? true : target.receiptVerified,
-        nextInstallmentDate:
-          nextRemaining === 0 ? "مدفوع بالكامل" : next27thDate,
-        paymentHistory: [
-          {
-            id: `pay-${Date.now()}`,
-            date: payDate,
-            amount,
-            method,
-            note: cleanNote,
-            recordedBy: recorderLabel,
-          },
-          ...target.paymentHistory,
-        ],
-      });
-
-      const notif: ParentNotification = {
-        id: `notif-${Date.now()}`,
-        subscriptionId,
-        type: "payment",
-        title: "تم تسجيل دفعة مالية جديدة",
-        message: `تم توثيق دفعة بقيمة ${amount.toLocaleString("en-US")} ر.س بتاريخ ${payDate} (${cleanNote}).`,
-        createdAt: new Date().toISOString(),
-        read: false,
-      };
-
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        parentNotifications: [notif, ...prev.parentNotifications],
-      }));
-    },
-    [adminAuth, commitCoreUpdate, persistSingleSubscription]
-  );
-
-  const verifyReceiptOnly = useCallback(
-    (subscriptionId: string, approved: boolean) => {
-      const target = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!target) return;
-
-      if (approved) {
-        const declaredOrFull =
-          typeof target.declaredTransferAmount === "number" &&
-          target.declaredTransferAmount > 0
-            ? Math.min(target.totalAmount, target.declaredTransferAmount)
-            : target.totalAmount;
-        const paid = target.paidAmount > 0 ? target.paidAmount : declaredOrFull;
-        const remaining = Math.max(0, target.totalAmount - paid);
-        const next27thDate = getNext27thRiyadhISO();
-
-        persistSingleSubscription({
-          ...target,
-          receiptVerified: true,
-          paidAmount: paid,
-          remainingAmount: remaining,
-          nextInstallmentDate:
-            remaining <= 0 ? "مدفوع بالكامل" : next27thDate,
-          paymentHistory:
-            target.paidAmount === 0
-              ? [
-                  {
-                    id: `pay-${Date.now()}`,
-                    date: getRiyadhDateISO(),
-                    amount: paid,
-                    method: "bank_transfer",
-                    note:
-                      remaining > 0
-                        ? `اعتماد حوالة جزئية (${paid} ر.س) والمتبقي يستحق 27 الشهر`
-                        : "اعتماد إيصال التحويل البنكي",
-                    recordedBy: "المحاسب المالي",
-                  },
-                  ...target.paymentHistory,
-                ]
-              : target.paymentHistory,
-        });
+        workbook = XLSX.read(text, { type: "string" });
       } else {
-        persistSingleSubscription({ ...target, receiptVerified: false });
+        workbook = XLSX.read(buffer, { type: "array" });
       }
-    },
-    [persistSingleSubscription]
-  );
+      const sheetName = workbook.SheetNames[0];
+      if (!sheetName) {
+        setErrorMsg("الملف فارغ ولا يحتوي على أوراق عمل.");
+        setParsing(false);
+        return;
+      }
+      const sheet = workbook.Sheets[sheetName];
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+        defval: "",
+      });
 
-  const submitInstallmentRequest = useCallback(
-    (input: {
-      subscriptionId: string;
-      amount: number;
-      receiptImageUrl: string;
-      note: string;
-    }) => {
-      const sub = subsRef.current.find((s) => s.id === input.subscriptionId);
-      if (!sub || input.amount <= 0 || !Number.isFinite(input.amount)) return;
-
-      const req: InstallmentRequest = {
-        id: `inst-${Date.now()}`,
-        subscriptionId: sub.id,
-        parentName: sub.parentName,
-        primaryPhone: sub.primaryPhone,
-        referenceCode: sub.referenceCode,
-        amount: Math.round(input.amount),
-        receiptImageUrl: isSafeImageUrl(input.receiptImageUrl)
-          ? input.receiptImageUrl
-          : "/door-sample.webp",
-        note:
-          sanitizeText(input.note, 180) || "تحويل قسط جديد من بوابة ولي الأمر",
-        requestedAt: new Date().toISOString(),
-        status: "pending",
-      };
-
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        installmentRequests: [req, ...prev.installmentRequests],
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const resolveInstallmentRequest = useCallback(
-    (requestId: string, approve: boolean) => {
-      const target = coreRef.current.installmentRequests.find(
-        (r) => r.id === requestId
-      );
-      if (!target || target.status !== "pending") return;
-
-      const recorderLabel =
-        adminAuth?.activeViewRole === "accountant" || adminAuth?.role === "accountant"
-          ? "المحاسب المالي"
-          : "المدير العام";
-
-      if (approve) {
-        const sub = subsRef.current.find((s) => s.id === target.subscriptionId);
-        if (sub) {
-          const nextPaid = Math.min(sub.totalAmount, sub.paidAmount + target.amount);
-          const nextRemaining = Math.max(0, sub.totalAmount - nextPaid);
-          const next27thDate = getNext27thRiyadhISO();
-          persistSingleSubscription({
-            ...sub,
-            paidAmount: nextPaid,
-            remainingAmount: nextRemaining,
-            nextInstallmentDate:
-              nextRemaining === 0 ? "مدفوع بالكامل" : next27thDate,
-            paymentHistory: [
-              {
-                id: `pay-${Date.now()}`,
-                date: getRiyadhDateISO(),
-                amount: target.amount,
-                method: "bank_transfer",
-                note: `سداد قسط إلكتروني — ${target.note}`,
-                recordedBy: recorderLabel,
-              },
-              ...sub.paymentHistory,
-            ],
-          });
-        }
+      if (!rows.length) {
+        setErrorMsg("لم يتم العثور على صفوف بيانات في الملف.");
+        setParsing(false);
+        return;
       }
 
-      const notif: ParentNotification = {
-        id: `notif-${Date.now()}`,
-        subscriptionId: target.subscriptionId,
-        type: "payment",
-        title: approve ? "تم اعتماد دفعة القسط الجديد" : "تعذر اعتماد إيصال القسط",
-        message: approve
-          ? `تمت مطابقة واعتماد الحوالة بقيمة ${target.amount.toLocaleString(
-              "en-US"
-            )} ر.س وتحديث رصيدك المالي.`
-          : `لم يتم اعتماد إيصال القسط المرسل بقيمة ${target.amount.toLocaleString(
-              "en-US"
-            )} ر.س، يرجى مراجعة المحاسبة.`,
-        createdAt: new Date().toISOString(),
-        read: false,
-      };
+      const detectedHeaders = Array.from(
+        new Set(rows.flatMap((row) => Object.keys(row)))
+      ).filter((h) => h && !h.startsWith("__EMPTY"));
 
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        installmentRequests: prev.installmentRequests.map((r) =>
-          r.id === requestId
-            ? { ...r, status: approve ? "approved" : "rejected" }
-            : r
-        ),
-        parentNotifications: [notif, ...prev.parentNotifications],
-      }));
-    },
-    [adminAuth, commitCoreUpdate, persistSingleSubscription]
-  );
+      setFileName(file.name);
+      setHeaders(detectedHeaders);
+      setRawRows(rows);
+      setMapping(detectColumnMapping(detectedHeaders));
+    } catch {
+      setErrorMsg("تعذر قراءة الملف، يرجى التأكد من سلامة ملف Excel أو CSV.");
+    } finally {
+      setParsing(false);
+    }
+  };
 
-  const markNotificationRead = useCallback(
-    (notificationId: string) => {
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        parentNotifications: prev.parentNotifications.map((n) =>
-          n.id === notificationId ? { ...n, read: true } : n
-        ),
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const markAllParentNotificationsRead = useCallback(
-    (subscriptionId: string) => {
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        parentNotifications: prev.parentNotifications.map((n) =>
-          n.subscriptionId === subscriptionId ? { ...n, read: true } : n
-        ),
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const addPackage = useCallback(
-    (pkg: Omit<PackageTier, "id">) => {
-      const newPkg: PackageTier = {
-        ...pkg,
-        id: `pkg-${Date.now()}`,
-        name: sanitizeText(pkg.name, 100),
-        tagline: sanitizeText(pkg.tagline, 200),
-      };
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        packages: [...prev.packages, newPkg],
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const updatePackage = useCallback(
-    (pkg: PackageTier) => {
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        packages: prev.packages.map((p) => (p.id === pkg.id ? pkg : p)),
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const deletePackage = useCallback(
-    (packageId: string) => {
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        packages: prev.packages.filter((p) => p.id !== packageId),
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const addBus = useCallback(
-    (bus: Omit<BusInfo, "id">) => {
-      const newBus: BusInfo = {
-        ...bus,
-        id: `bus-${Date.now()}`,
-        busNumber: sanitizeText(bus.busNumber, 40),
-        driverName: sanitizeText(bus.driverName, 100),
-        driverPhone: normalizeSaudiPhone(bus.driverPhone) || bus.driverPhone,
-      };
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        buses: [...prev.buses, newBus],
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const updateBus = useCallback(
-    (bus: BusInfo) => {
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        buses: prev.buses.map((b) => (b.id === bus.id ? bus : b)),
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const reportStudentAbsence = useCallback(
-    (subscriptionId: string, studentId: string, absenceType: AbsenceType) => {
-      const target = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!target) return;
-
-      const today = getRiyadhDateISO();
-      const nowTime = formatRiyadhTime();
-
-      persistSingleSubscription({
-        ...target,
-        students: target.students.map((stu) => {
-          if (stu.id !== studentId) return stu;
-          const cancelledAbsence =
-            stu.dailyAbsence !== "none" && absenceType === "none";
-          return {
-            ...stu,
-            dailyAbsence: absenceType,
-            absenceDate: absenceType === "none" ? undefined : today,
-            unabsentNoticeAt: cancelledAbsence ? nowTime : undefined,
-          };
-        }),
-      });
-    },
-    [persistSingleSubscription]
-  );
-
-  const updateDriverStudentStatus = useCallback(
-    (
-      subscriptionId: string,
-      studentId: string,
-      status: DriverBoardingStatus
-    ) => {
-      const target = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!target) return;
-
-      const timeLabel = formatRiyadhTime();
-      persistSingleSubscription({
-        ...target,
-        students: target.students.map((stu) =>
-          stu.id === studentId
-            ? { ...stu, driverStatus: status, driverUpdatedAt: timeLabel }
-            : stu
-        ),
-      });
-    },
-    [persistSingleSubscription]
-  );
-
-  const updateParentPhones = useCallback(
-    (subscriptionId: string, primaryPhone: string, emergencyPhone: string) => {
-      const target = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!target) return;
-
-      const cleanPrimary = normalizeSaudiPhone(primaryPhone);
-      const cleanEmergency = emergencyPhone
-        ? normalizeSaudiPhone(emergencyPhone)
-        : "";
-
-      persistSingleSubscription({
-        ...target,
-        primaryPhone: cleanPrimary || target.primaryPhone,
-        emergencyPhone: cleanEmergency,
-      });
-    },
-    [persistSingleSubscription]
-  );
-
-  const submitLocationChangeRequest = useCallback(
-    (input: {
-      subscriptionId: string;
-      newNeighborhood: string;
-      newLat: number;
-      newLng: number;
-      newDoorImageUrl: string;
-      reason: string;
-    }) => {
-      const sub = subsRef.current.find((s) => s.id === input.subscriptionId);
-      if (!sub) return;
-      const req: LocationChangeRequest = {
-        id: `loc-${Date.now()}`,
-        subscriptionId: sub.id,
-        parentName: sub.parentName,
-        primaryPhone: sub.primaryPhone,
-        oldNeighborhood: sub.neighborhood,
-        oldLat: sub.lat,
-        oldLng: sub.lng,
-        newNeighborhood: sanitizeText(input.newNeighborhood, 80),
-        newLat: Number.isFinite(input.newLat) ? input.newLat : sub.lat,
-        newLng: Number.isFinite(input.newLng) ? input.newLng : sub.lng,
-        newDoorImageUrl: isSafeImageUrl(input.newDoorImageUrl)
-          ? input.newDoorImageUrl
-          : sub.doorImageUrl,
-        reason: sanitizeText(input.reason, 200) || "تحديث عنوان السكن",
-        requestedAt: new Date().toISOString(),
-        status: "pending",
-      };
-
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        locationRequests: [req, ...prev.locationRequests],
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const resolveLocationChangeRequest = useCallback(
-    (requestId: string, approve: boolean) => {
-      const target = coreRef.current.locationRequests.find(
-        (r) => r.id === requestId
-      );
-      if (!target) return;
-
-      if (approve) {
-        const sub = subsRef.current.find((s) => s.id === target.subscriptionId);
-        if (sub) {
-          persistSingleSubscription({
-            ...sub,
-            neighborhood: target.newNeighborhood,
-            lat: target.newLat,
-            lng: target.newLng,
-            doorImageUrl: target.newDoorImageUrl,
-          });
-        }
-      }
-
-      const notif: ParentNotification = {
-        id: `notif-${Date.now()}`,
-        subscriptionId: target.subscriptionId,
-        type: "location",
-        title: approve
-          ? "تم اعتماد تغيير موقع المنزل"
-          : "تعذر اعتماد تغيير الموقع",
-        message: approve
-          ? `تم تحديث موقع منزلك إلى ${target.newNeighborhood} وإرسال الصورة الجديدة للسائق.`
-          : `لم يتم اعتماد طلب تغيير الموقع إلى ${target.newNeighborhood}.`,
-        createdAt: new Date().toISOString(),
-        read: false,
-      };
-
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        locationRequests: prev.locationRequests.map((r) =>
-          r.id === requestId
-            ? { ...r, status: approve ? "approved" : "rejected" }
-            : r
-        ),
-        parentNotifications: [notif, ...prev.parentNotifications],
-      }));
-    },
-    [commitCoreUpdate, persistSingleSubscription]
-  );
-
-  const importStudentsBulk = useCallback(
-    (
-      rows: BulkStudentRowInput[]
-    ): { approvedCount: number; pendingCount: number } => {
-      if (!rows.length) return { approvedCount: 0, pendingCount: 0 };
-      const pkg = coreRef.current.packages[0];
-      const buses = coreRef.current.buses;
-      const defaultUnitPrice = pkg?.termPrice ?? 1550;
-      const now = new Date();
-      const todayISO = getRiyadhDateISO();
-      const next27thDate = getNext27thRiyadhISO();
-      const baseTs = Date.now();
-
-      let approvedCount = 0;
-      let pendingCount = 0;
-
-      const batch = writeBatch(db);
-      const newSubscriptions: Subscription[] = rows.map((row, index) => {
-        const busNeedle = sanitizeText(row.busNumber || "", 30);
-        const matchedBus =
-          (busNeedle
-            ? buses.find((b) => b.busNumber.includes(busNeedle))
-            : undefined) ?? buses[0];
-        const suffix = String(baseTs + index).slice(-4);
-        const cleanPhone =
-          normalizeSaudiPhone(row.primaryPhone) || `050000${suffix}`;
-
-        const hasMissing =
-          Array.isArray(row.missingFields) && row.missingFields.length > 0;
-        const targetStatus = hasMissing ? "pending_review" : "approved";
-        if (hasMissing) {
-          pendingCount += 1;
-        } else {
-          approvedCount += 1;
-        }
-
-        const totalVal =
-          typeof row.totalAmount === "number" && row.totalAmount > 0
-            ? Math.round(row.totalAmount)
-            : defaultUnitPrice;
-        const paidVal =
-          typeof row.paidAmount === "number" && row.paidAmount >= 0
-            ? Math.min(totalVal, Math.round(row.paidAmount))
-            : totalVal;
-        const remVal = Math.max(0, totalVal - paidVal);
-
-        const sub: Subscription = stripUndefinedDeep({
-          id: `sub-imp-${baseTs}-${index}`,
-          referenceCode: `CDS-IMP-${suffix}`,
-          createdAt: now.toISOString(),
-          status: targetStatus,
-          missingFields: hasMissing ? row.missingFields : undefined,
-          parentName: sanitizeText(row.parentName, 120) || "ولي أمر مستورد",
-          primaryPhone: cleanPhone,
-          emergencyPhone: "",
-          neighborhood: sanitizeText(row.neighborhood, 80) || "حي الفهد",
-          lat: 17.532962 + index * 0.002,
-          lng: 44.213658 + index * 0.002,
-          doorImageUrl: "/door-sample.webp",
-          packageId: pkg?.id ?? "pkg-north-round",
-          billingCycle: "term",
-          paymentMethod: "bank_transfer",
-          receiptVerified: paidVal > 0,
-          username: cleanPhone,
-          password: "1234",
-          baseAmount: totalVal,
-          siblingDiscountAmount: 0,
-          totalAmount: totalVal,
-          paidAmount: paidVal,
-          remainingAmount: remVal,
-          nextInstallmentDate: remVal === 0 ? "مدفوع بالكامل" : next27thDate,
-          paymentHistory:
-            paidVal > 0
-              ? [
-                  {
-                    id: `pay-imp-${baseTs}-${index}`,
-                    date: todayISO,
-                    amount: paidVal,
-                    method: "bank_transfer",
-                    note: "رصيد مدفوع مسبقاً (استيراد Excel)",
-                    recordedBy: "المدير العام",
-                  },
-                ]
-              : [],
-          students: [
-            {
-              id: `stu-imp-${baseTs}-${index}`,
-              fullName: sanitizeText(row.studentName, 120) || "طالب مستورد",
-              grade: sanitizeText(row.grade, 60) || "الأول الابتدائي",
-              gender: row.gender === "أنثى" ? "أنثى" : "ذكر",
-              busId: matchedBus?.id,
-              dailyAbsence: "none",
-              driverStatus: "waiting",
-            },
-          ],
-        });
-        batch.set(doc(db, SUBSCRIPTIONS_COLLECTION, sub.id), sub);
-        return sub;
-      });
-
-      setSubscriptions((prev) => {
-        const updated = [...newSubscriptions, ...prev];
-        subsRef.current = updated;
-        return updated;
-      });
-      batch.commit().catch(console.error);
-
-      return { approvedCount, pendingCount };
-    },
-    []
-  );
-
-  const authenticateParent = useCallback(
-    (username: string, password: string): Subscription | null => {
-      const cleanUser = sanitizeText(username, 80).toLowerCase();
-      const digitsOnly = normalizeSaudiPhone(username);
-      const match = subsRef.current.find(
-        (s) =>
-          s.status === "approved" &&
-          ((s.username?.toLowerCase() === cleanUser && s.password === password) ||
-            ((s.primaryPhone === username.trim() ||
-              (digitsOnly &&
-                normalizeSaudiPhone(s.primaryPhone) === digitsOnly)) &&
-              s.password === password))
-      );
-      if (match) {
-        const session: ParentAuthSession = {
-          role: "parent",
-          parentId: match.id,
-          username: match.username || match.primaryPhone,
-          displayName: match.parentName,
-          issuedAt: Date.now(),
+  const parsedPreview = useMemo(() => {
+    return rawRows
+      .map((row, idx) => {
+        const readField = (key: FieldKey) => {
+          const col = mapping[key];
+          return col ? String(row[col] ?? "").trim() : "";
         };
-        setParentAuth(session);
-        writeIsolatedAuth(PARENT_AUTH_KEY, session);
-        return match;
-      }
-      return null;
-    },
-    []
-  );
 
-  const loginStaff = useCallback(
-    (
-      portal: "admin" | "driver",
-      username: string,
-      password: string
-    ): AdminAuthSession | DriverAuthSession | null => {
-      const cleanUser = sanitizeText(username, 80).toLowerCase();
-      const cleanPass = password.trim();
-      const creds = coreRef.current.staffCredentials;
+        const studentName = sanitizeText(readField("studentName"), 120);
+        const rawPhone = normalizeDigits(readField("primaryPhone"));
+        const normalizedPhone = normalizeSaudiPhone(rawPhone);
+        const parentNameRaw = sanitizeText(readField("parentName"), 120);
+        const gradeRaw = sanitizeText(readField("grade"), 60);
+        const neighborhoodRaw = sanitizeText(readField("neighborhood"), 80);
+        const busNumber = sanitizeText(readField("busNumber"), 30);
 
-      if (portal === "admin") {
-        const gm = creds.generalManager;
-        const acc = creds.accountant;
+        const genderRaw = readField("gender");
+        const gender: "ذكر" | "أنثى" =
+          genderRaw.includes("أنثى") ||
+          genderRaw.includes("انثى") ||
+          genderRaw.toLowerCase() === "f" ||
+          genderRaw.toLowerCase() === "female"
+            ? "أنثى"
+            : "ذكر";
+
+        const paidStr = normalizeDigits(readField("paidAmount"));
+        const totalStr = normalizeDigits(readField("totalAmount"));
+        const paidAmount =
+          paidStr !== "" && Number.isFinite(Number(paidStr))
+            ? Math.max(0, Number(paidStr))
+            : undefined;
+        const totalAmount =
+          totalStr !== "" && Number.isFinite(Number(totalStr))
+            ? Math.max(0, Number(totalStr))
+            : undefined;
+
         if (
-          cleanUser === gm.username.trim().toLowerCase() &&
-          cleanPass === gm.password
+          !studentName &&
+          !parentNameRaw &&
+          !rawPhone &&
+          !gradeRaw &&
+          !neighborhoodRaw
         ) {
-          const session: AdminAuthSession = {
-            role: "general_manager",
-            activeViewRole: "general_manager",
-            username: gm.username,
-            displayName: "المدير العام",
-            issuedAt: Date.now(),
-          };
-          setAdminAuth(session);
-          writeIsolatedAuth(ADMIN_AUTH_KEY, session);
-          return session;
+          return null;
         }
-        if (
-          (cleanUser === acc.username.trim().toLowerCase() ||
-            (acc.username === "acc" && cleanUser === "accountant")) &&
-          cleanPass === acc.password
-        ) {
-          const session: AdminAuthSession = {
-            role: "accountant",
-            activeViewRole: "accountant",
-            username: acc.username,
-            displayName: "المحاسب المالي",
-            issuedAt: Date.now(),
-          };
-          setAdminAuth(session);
-          writeIsolatedAuth(ADMIN_AUTH_KEY, session);
-          return session;
+
+        const missingReasons: string[] = [];
+        if (!studentName) missingReasons.push("اسم الطالب");
+        if (!parentNameRaw) missingReasons.push("اسم ولي الأمر");
+        if (!isValidSaudiPhone(normalizedPhone)) {
+          missingReasons.push("رقم الجوال (05XXXXXXXX)");
         }
-        return null;
-      }
+        if (!neighborhoodRaw) missingReasons.push("الحي / الموقع");
+        if (!gradeRaw) missingReasons.push("الصف الدراسي");
 
-      if (portal === "driver") {
-        const drv = creds.driver;
-        const buses = coreRef.current.buses;
-        if (
-          cleanUser === drv.username.trim().toLowerCase() &&
-          cleanPass === drv.password
-        ) {
-          const session: DriverAuthSession = {
-            role: "driver",
-            username: drv.username,
-            displayName: buses[0]?.driverName ?? "سائق الحافلة",
-            busId: buses[0]?.id,
-            issuedAt: Date.now(),
-          };
-          setDriverAuth(session);
-          writeIsolatedAuth(DRIVER_AUTH_KEY, session);
-          return session;
-        }
-        const normalizedPhoneInput = normalizeDigits(username.trim());
-        const matchedBus = buses.find(
-          (b) => b.driverPhone === normalizedPhoneInput && cleanPass === "1234"
-        );
-        if (matchedBus) {
-          const session: DriverAuthSession = {
-            role: "driver",
-            username: matchedBus.driverPhone,
-            displayName: matchedBus.driverName,
-            busId: matchedBus.id,
-            issuedAt: Date.now(),
-          };
-          setDriverAuth(session);
-          writeIsolatedAuth(DRIVER_AUTH_KEY, session);
-          return session;
-        }
-        return null;
-      }
+        const isComplete = missingReasons.length === 0;
 
-      return null;
-    },
-    []
+        return {
+          rowNumber: idx + 2,
+          isComplete,
+          missingReasons,
+          payload: {
+            parentName: parentNameRaw || "ولي أمر مستورد",
+            primaryPhone: normalizedPhone,
+            studentName: studentName || "طالب مستورد",
+            grade: gradeRaw || "الأول الابتدائي",
+            gender,
+            neighborhood: neighborhoodRaw || NAJRAN_NEIGHBORHOODS[0],
+            busNumber: busNumber || undefined,
+            paidAmount,
+            totalAmount,
+            missingFields: isComplete ? undefined : missingReasons,
+          } satisfies BulkStudentRowInput,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+  }, [rawRows, mapping]);
+
+  const completeCount = useMemo(
+    () => parsedPreview.filter((r) => r.isComplete).length,
+    [parsedPreview]
   );
+  const incompleteCount = parsedPreview.length - completeCount;
 
-  const setActiveAdminRole = useCallback((role: AdminRole) => {
-    setAdminAuth((prev) => {
-      if (!prev || prev.role !== "general_manager") return prev;
-      const updated: AdminAuthSession = { ...prev, activeViewRole: role };
-      writeIsolatedAuth(ADMIN_AUTH_KEY, updated);
-      return updated;
-    });
-  }, []);
+  const handleConfirmImport = () => {
+    const rowsToImport = parsedPreview.map((r) => r.payload);
+    if (!rowsToImport.length) return;
+    const result = onImportValidRows(rowsToImport);
+    setImportSuccess(
+      `تمت معالجة ${
+        result.approvedCount + result.pendingCount
+      } سجل: (${result.approvedCount}) تم اعتمادهم مباشرة، و(${
+        result.pendingCount
+      }) انتقلوا إلى قائمة «قيد الاعتماد» لاستكمال نواقصهم والتواصل مع أولياء أمورهم.`
+    );
+    setRawRows([]);
+    setHeaders([]);
+    setFileName("");
+  };
 
-  const logoutParent = useCallback(() => {
-    setParentAuth(null);
-    writeIsolatedAuth(PARENT_AUTH_KEY, null);
-  }, []);
-
-  const logoutAdmin = useCallback(() => {
-    setAdminAuth(null);
-    writeIsolatedAuth(ADMIN_AUTH_KEY, null);
-  }, []);
-
-  const logoutDriver = useCallback(() => {
-    setDriverAuth(null);
-    writeIsolatedAuth(DRIVER_AUTH_KEY, null);
-  }, []);
-
-  const updateSiteContent = useCallback(
-    (updater: (prev: SiteContentConfig) => SiteContentConfig) => {
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        siteContent: updater(prev.siteContent),
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const updateSettings = useCallback(
-    (updater: (prev: InstitutionalSettings) => InstitutionalSettings) => {
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        settings: updater(prev.settings),
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const updateStaffCredentials = useCallback(
-    (
-      target: "generalManager" | "accountant" | "driver",
-      username: string,
-      password: string
-    ) => {
-      const cleanUser = sanitizeText(username, 60);
-      const cleanPass = sanitizeText(password, 60);
-      commitCoreUpdate((prev) => ({
-        ...prev,
-        staffCredentials: {
-          ...prev.staffCredentials,
-          [target]: {
-            username: cleanUser || prev.staffCredentials[target].username,
-            password: cleanPass || prev.staffCredentials[target].password,
-          },
-        },
-      }));
-    },
-    [commitCoreUpdate]
-  );
-
-  const updateParentCredentials = useCallback(
-    (subscriptionId: string, username: string, password: string) => {
-      const target = subsRef.current.find((s) => s.id === subscriptionId);
-      if (!target) return;
-      const cleanUser = sanitizeText(username, 60);
-      const cleanPass = sanitizeText(password, 60);
-      persistSingleSubscription({
-        ...target,
-        username: cleanUser || target.username,
-        password: cleanPass || target.password,
-      });
-    },
-    [persistSingleSubscription]
-  );
-
-  const activeParentId = parentAuth?.parentId ?? null;
-  const activeAdminRole: AdminRole =
-    adminAuth?.role === "accountant"
-      ? "accountant"
-      : adminAuth?.activeViewRole ?? "general_manager";
-
-  const value = useMemo<SchoolBusContextValue>(
-    () => ({
-      isHydrated,
-      storageWarning,
-      clearStorageWarning,
-      settings: coreState.settings,
-      siteContent: coreState.siteContent,
-      packages: coreState.packages,
-      buses: coreState.buses,
-      promoCodes: coreState.promoCodes,
-      subscriptions,
-      locationRequests: coreState.locationRequests,
-      installmentRequests: coreState.installmentRequests,
-      parentNotifications: coreState.parentNotifications,
-      staffCredentials: coreState.staffCredentials,
-      parentAuth,
-      adminAuth,
-      driverAuth,
-      activeParentId,
-      activeAdminRole,
-      setActiveAdminRole,
-      authenticateParent,
-      loginStaff,
-      logoutParent,
-      logoutAdmin,
-      logoutDriver,
-      updateSiteContent,
-      updateSettings,
-      updateStaffCredentials,
-      updateParentCredentials,
-      markAllParentNotificationsRead,
-      markNotificationRead,
-      validatePromoCode,
-      addPromoCode,
-      togglePromoCodeActive,
-      deletePromoCode,
-      calculatePricing,
-      addSubscription,
-      addManualAdminSubscription,
-      approveSubscription,
-      rejectSubscription,
-      restoreSubscription,
-      assignStudentBus,
-      recordPayment,
-      verifyReceiptOnly,
-      submitInstallmentRequest,
-      resolveInstallmentRequest,
-      addPackage,
-      updatePackage,
-      deletePackage,
-      addBus,
-      updateBus,
-      reportStudentAbsence,
-      updateDriverStudentStatus,
-      updateParentPhones,
-      submitLocationChangeRequest,
-      resolveLocationChangeRequest,
-      importStudentsBulk,
-    }),
-    [
-      isHydrated,
-      storageWarning,
-      clearStorageWarning,
-      coreState,
-      subscriptions,
-      parentAuth,
-      adminAuth,
-      driverAuth,
-      activeParentId,
-      activeAdminRole,
-      setActiveAdminRole,
-      authenticateParent,
-      loginStaff,
-      logoutParent,
-      logoutAdmin,
-      logoutDriver,
-      updateSiteContent,
-      updateSettings,
-      updateStaffCredentials,
-      updateParentCredentials,
-      markAllParentNotificationsRead,
-      markNotificationRead,
-      validatePromoCode,
-      addPromoCode,
-      togglePromoCodeActive,
-      deletePromoCode,
-      calculatePricing,
-      addSubscription,
-      addManualAdminSubscription,
-      approveSubscription,
-      rejectSubscription,
-      restoreSubscription,
-      assignStudentBus,
-      recordPayment,
-      verifyReceiptOnly,
-      submitInstallmentRequest,
-      resolveInstallmentRequest,
-      addPackage,
-      updatePackage,
-      deletePackage,
-      addBus,
-      updateBus,
-      reportStudentAbsence,
-      updateDriverStudentStatus,
-      updateParentPhones,
-      submitLocationChangeRequest,
-      resolveLocationChangeRequest,
-      importStudentsBulk,
-    ]
-  );
+  const handleCancelPreview = () => {
+    setRawRows([]);
+    setHeaders([]);
+    setFileName("");
+    setErrorMsg("");
+  };
 
   return (
-    <SchoolBusContext.Provider value={value}>
-      {children}
-    </SchoolBusContext.Provider>
-  );
-}
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+        <div>
+          <h2 className="text-base font-bold text-[#0A192F]">
+            المستورد الذكي لقوائم الطلاب السابقين (Excel / CSV)
+          </h2>
+          <p className="mt-1 text-xs text-slate-500">
+            يقرأ المبالغ المدفوعة مسبقاً تلقائياً، ويقبل الصفوف المكتملة فوراً بينما ينقل الصفوف الناقصة إلى «قيد الاعتماد» مع تحديد النواقص.
+          </p>
+        </div>
 
-export function useSchoolBus() {
-  const ctx = useContext(SchoolBusContext);
-  if (!ctx) {
-    throw new Error("useSchoolBus must be used inside SchoolBusProvider");
-  }
-  return ctx;
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleDownloadCsvTemplate}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>تنزيل نموذج CSV</span>
+          </button>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]">
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>
+              {parsing ? "جاري التحليل..." : "اختيار ملف Excel / CSV"}
+            </span>
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={handleSelectFile}
+            />
+          </label>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
+          {errorMsg}
+        </div>
+      )}
+
+      {importSuccess && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-700">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{importSuccess}</span>
+        </div>
+      )}
+
+      {rawRows.length > 0 && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div>
+              <p className="text-xs font-bold text-[#0A192F]">
+                معاينة الملف: {fileName}
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px]">
+                <span className="font-bold text-emerald-700 tabular-nums">
+                  مكتمل (قبول مباشر): {completeCount}
+                </span>
+                {incompleteCount > 0 && (
+                  <span className="font-bold text-[#E85D2A] tabular-nums">
+                    ناقص بيانات (يذهب لقيد الاعتماد): {incompleteCount}
+                  </span>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCancelPreview}
+              className="rounded-full border border-slate-200 bg-white p-1.5 text-slate-600"
+              aria-label="إغلاق المعاينة"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div>
+            <p className="mb-2 text-[11px] font-bold text-slate-600">
+              تطابق الأعمدة المكتشف تلقائياً (يمكنك التعديل يدوياً عند الحاجة):
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+              {(Object.keys(FIELD_LABELS) as FieldKey[]).map((key) => (
+                <div key={key}>
+                  <label className="block text-[10px] font-semibold text-slate-500">
+                    {FIELD_LABELS[key]}
+                  </label>
+                  <select
+                    value={mapping[key]}
+                    onChange={(e) =>
+                      setMapping((prev) => ({ ...prev, [key]: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] text-[#0A192F]"
+                  >
+                    <option value="">— غير محدد —</option>
+                    {headers.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="max-h-72 overflow-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full text-right text-xs">
+              <thead className="sticky top-0 bg-[#F8FAFC] border-b border-slate-200 text-slate-500">
+                <tr>
+                  <th className="px-3 py-2 font-semibold">#</th>
+                  <th className="px-3 py-2 font-semibold">الطالب وولي الأمر</th>
+                  <th className="px-3 py-2 font-semibold">الجوال</th>
+                  <th className="px-3 py-2 font-semibold">المدفوع</th>
+                  <th className="px-3 py-2 font-semibold">المسار التلقائي</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {parsedPreview.slice(0, 50).map((item) => (
+                  <tr
+                    key={item.rowNumber}
+                    className={item.isComplete ? "" : "bg-[#FFF3EE]/70"}
+                  >
+                    <td className="px-3 py-2 tabular-nums text-slate-500">
+                      {item.rowNumber}
+                    </td>
+                    <td className="px-3 py-2">
+                      <p className="font-bold text-[#0A192F]">
+                        {item.payload.studentName}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {item.payload.parentName} • {item.payload.grade} •{" "}
+                        {item.payload.neighborhood}
+                      </p>
+                    </td>
+                    <td
+                      className="px-3 py-2 tabular-nums text-[#0A192F]"
+                      dir="ltr"
+                    >
+                      {item.payload.primaryPhone || "—"}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums font-bold text-[#1B5DA6]">
+                      {typeof item.payload.paidAmount === "number"
+                        ? `${item.payload.paidAmount} ر.س`
+                        : "تلقائي"}
+                    </td>
+                    <td className="px-3 py-2">
+                      {item.isComplete ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" />
+                          <span>مقبول مباشر</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[10px] font-bold text-[#E85D2A]">
+                          <AlertTriangle className="h-3 w-3" />
+                          <span>
+                            قيد الاعتماد — ينقص: {item.missingReasons.join("، ")}
+                          </span>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleCancelPreview}
+              className="rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-600"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              disabled={parsedPreview.length === 0}
+              onClick={handleConfirmImport}
+              className="rounded-full bg-[#E85D2A] px-5 py-2 text-xs font-bold text-white hover:bg-[#D14B1A] disabled:opacity-40"
+            >
+              اعتماد واستيراد القائمة ({parsedPreview.length} سجل)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
