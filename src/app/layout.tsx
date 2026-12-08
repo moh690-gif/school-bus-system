@@ -19,6 +19,13 @@ export const metadata: Metadata = {
   title: "مدارس الإبداع في التطوير (CDS) | منظومة إدارة النقل المدرسي",
   description:
     "منصة النقل المدرسي المعتمدة لمدارس الإبداع في التطوير — إدارة الاشتراكات، توثيق المواقع، متابعة الرحلات، وبوابة ولي الأمر والسائق.",
+  icons: {
+    icon: [
+      { url: "/logo.png?v=2", type: "image/png" },
+    ],
+    shortcut: "/logo.png?v=2",
+    apple: "/logo.png?v=2",
+  },
 };
 
 export default function RootLayout({
