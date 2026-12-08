@@ -20,6 +20,7 @@ import { db } from "@/lib/firebase";
 import {
   AbsenceType,
   AdminRole,
+  BankAccount,
   BillingCycle,
   BusInfo,
   DriverBoardingStatus,
@@ -29,6 +30,7 @@ import {
   PackageTier,
   ParentNotification,
   PaymentMethod,
+  PaymentMethodConfig,
   PromoCode,
   SiteContentConfig,
   StudentRecord,
@@ -41,11 +43,13 @@ import {
   getRiyadhFutureDateISO,
 } from "@/lib/dateTime";
 import {
+  INITIAL_BANK_ACCOUNTS,
   INITIAL_BUSES,
   INITIAL_INSTALLMENT_REQUESTS,
   INITIAL_LOCATION_REQUESTS,
   INITIAL_PACKAGES,
   INITIAL_PARENT_NOTIFICATIONS,
+  INITIAL_PAYMENT_METHODS,
   INITIAL_SITE_CONTENT,
   INSTITUTIONAL_SETTINGS,
 } from "@/data/seedData";
@@ -60,9 +64,9 @@ const FIRESTORE_COLLECTION = "cds_system";
 const FIRESTORE_DOC_ID = "main_state";
 const SUBSCRIPTIONS_COLLECTION = "cds_subscriptions";
 const STORAGE_BACKUP_KEY = "cds_school_bus_state_v6";
-export const PARENT_AUTH_KEY = "cds_parent_auth";
-export const ADMIN_AUTH_KEY = "cds_admin_auth";
-export const DRIVER_AUTH_KEY = "cds_driver_auth";
+export const PARENT_AUTH_KEY = "cds_parent_auth_v2";
+export const ADMIN_AUTH_KEY = "cds_admin_auth_v2";
+export const DRIVER_AUTH_KEY = "cds_driver_auth_v2";
 
 export type AuthRole = "parent" | "general_manager" | "accountant" | "driver";
 
@@ -121,6 +125,7 @@ export interface NewSubscriptionInput {
   packageId: string;
   billingCycle: BillingCycle;
   paymentMethod: PaymentMethod;
+  selectedBankId?: string;
   declaredTransferAmount?: number;
   receiptImageUrl?: string;
   deferredDate?: string;
@@ -183,6 +188,8 @@ interface SchoolBusContextValue {
   storageWarning: string | null;
   clearStorageWarning: () => void;
   settings: InstitutionalSettings;
+  bankAccounts: BankAccount[];
+  paymentMethods: PaymentMethodConfig[];
   siteContent: SiteContentConfig;
   packages: PackageTier[];
   buses: BusInfo[];
@@ -209,6 +216,11 @@ interface SchoolBusContextValue {
   logoutDriver: () => void;
   updateSiteContent: (updater: (prev: SiteContentConfig) => SiteContentConfig) => void;
   updateSettings: (updater: (prev: InstitutionalSettings) => InstitutionalSettings) => void;
+  addBankAccount: (bank: Omit<BankAccount, "id">) => void;
+  updateBankAccount: (bank: BankAccount) => void;
+  deleteBankAccount: (bankId: string) => void;
+  updatePaymentMethod: (method: PaymentMethodConfig) => void;
+  togglePaymentMethodActive: (methodId: PaymentMethod) => void;
   updateStaffCredentials: (
     target: "generalManager" | "accountant" | "driver",
     username: string,
@@ -331,6 +343,15 @@ function migrateLegacyImagePath(url?: string): string {
   return LEGACY_WEBP_MAP[url] ?? url;
 }
 
+function isReceiptBasedPayment(method: PaymentMethod): boolean {
+  return (
+    method === "bank_transfer" ||
+    method === "apple_pay" ||
+    method === "mada" ||
+    method === "stc_pay"
+  );
+}
+
 function normalizeSubscription(sub: Subscription): Subscription {
   return {
     ...sub,
@@ -371,6 +392,20 @@ function normalizeCoreState(
     })),
   };
 
+  const mergedSettings: InstitutionalSettings = {
+    ...INSTITUTIONAL_SETTINGS,
+    ...(parsed.settings ?? {}),
+    bankAccounts:
+      parsed.settings?.bankAccounts && parsed.settings.bankAccounts.length > 0
+        ? parsed.settings.bankAccounts
+        : INITIAL_BANK_ACCOUNTS,
+    paymentMethods:
+      parsed.settings?.paymentMethods &&
+      parsed.settings.paymentMethods.length > 0
+        ? parsed.settings.paymentMethods
+        : INITIAL_PAYMENT_METHODS,
+  };
+
   return {
     revision: typeof parsed.revision === "number" ? parsed.revision : 1,
     packages: Array.isArray(parsed.packages) ? parsed.packages : INITIAL_PACKAGES,
@@ -386,7 +421,7 @@ function normalizeCoreState(
     })),
     parentNotifications: parsed.parentNotifications ?? [],
     siteContent,
-    settings: parsed.settings ?? INSTITUTIONAL_SETTINGS,
+    settings: mergedSettings,
     staffCredentials: parsed.staffCredentials ?? DEFAULT_STAFF_CREDENTIALS,
   };
 }
@@ -407,9 +442,10 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
-function readIsolatedAuth<T>(key: string): T | null {
+// Strict Tab-Isolated Session Storage (prevents cross-tab & cross-role mixing)
+function readSessionAuth<T>(key: string): T | null {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = window.sessionStorage.getItem(key);
     if (!raw) return null;
     return JSON.parse(raw) as T;
   } catch {
@@ -417,15 +453,29 @@ function readIsolatedAuth<T>(key: string): T | null {
   }
 }
 
-function writeIsolatedAuth<T>(key: string, value: T | null) {
+function writeSessionAuth<T>(key: string, value: T | null) {
   try {
     if (value === null) {
-      window.localStorage.removeItem(key);
+      window.sessionStorage.removeItem(key);
     } else {
-      window.localStorage.setItem(key, JSON.stringify(value));
+      window.sessionStorage.setItem(key, JSON.stringify(value));
     }
   } catch {
     // Ignore storage errors
+  }
+}
+
+function clearAllSessionAuthKeys() {
+  try {
+    window.sessionStorage.removeItem(PARENT_AUTH_KEY);
+    window.sessionStorage.removeItem(ADMIN_AUTH_KEY);
+    window.sessionStorage.removeItem(DRIVER_AUTH_KEY);
+    // Clean legacy localStorage keys to stop old mixed sessions
+    window.localStorage.removeItem("cds_parent_auth");
+    window.localStorage.removeItem("cds_admin_auth");
+    window.localStorage.removeItem("cds_driver_auth");
+  } catch {
+    // Ignore
   }
 }
 
@@ -449,9 +499,29 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      setParentAuth(readIsolatedAuth<ParentAuthSession>(PARENT_AUTH_KEY));
-      setAdminAuth(readIsolatedAuth<AdminAuthSession>(ADMIN_AUTH_KEY));
-      setDriverAuth(readIsolatedAuth<DriverAuthSession>(DRIVER_AUTH_KEY));
+      // Remove legacy localStorage sessions on first load
+      window.localStorage.removeItem("cds_parent_auth");
+      window.localStorage.removeItem("cds_admin_auth");
+      window.localStorage.removeItem("cds_driver_auth");
+
+      const p = readSessionAuth<ParentAuthSession>(PARENT_AUTH_KEY);
+      const a = readSessionAuth<AdminAuthSession>(ADMIN_AUTH_KEY);
+      const d = readSessionAuth<DriverAuthSession>(DRIVER_AUTH_KEY);
+
+      // Enforce single active role per tab
+      if (a && (a.role === "general_manager" || a.role === "accountant")) {
+        setAdminAuth(a);
+        setParentAuth(null);
+        setDriverAuth(null);
+      } else if (p && p.role === "parent") {
+        setParentAuth(p);
+        setAdminAuth(null);
+        setDriverAuth(null);
+      } else if (d && d.role === "driver") {
+        setDriverAuth(d);
+        setAdminAuth(null);
+        setParentAuth(null);
+      }
     } catch {
       // Ignore
     }
@@ -533,21 +603,9 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
-    const onStorage = (ev: StorageEvent) => {
-      if (ev.key === PARENT_AUTH_KEY) {
-        setParentAuth(readIsolatedAuth<ParentAuthSession>(PARENT_AUTH_KEY));
-      } else if (ev.key === ADMIN_AUTH_KEY) {
-        setAdminAuth(readIsolatedAuth<AdminAuthSession>(ADMIN_AUTH_KEY));
-      } else if (ev.key === DRIVER_AUTH_KEY) {
-        setDriverAuth(readIsolatedAuth<DriverAuthSession>(DRIVER_AUTH_KEY));
-      }
-    };
-
-    window.addEventListener("storage", onStorage);
     return () => {
       unsubCore();
       unsubSubs();
-      window.removeEventListener("storage", onStorage);
     };
   }, []);
 
@@ -632,6 +690,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
 
   const persistSingleSubscription = useCallback((sub: Subscription) => {
     const cleanSub = stripUndefinedDeep(sub);
+    // Optimistic UI update — instant feedback for user
     setSubscriptions((prev) => {
       const exists = prev.some((s) => s.id === cleanSub.id);
       const updated = exists
@@ -653,6 +712,113 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearStorageWarning = useCallback(() => setStorageWarning(null), []);
+
+  // Bank Accounts & Payment Methods CRUD
+  const addBankAccount = useCallback(
+    (bank: Omit<BankAccount, "id">) => {
+      const newBank: BankAccount = {
+        id: `bank-${Date.now()}`,
+        bankName: sanitizeText(bank.bankName, 80),
+        accountHolder: sanitizeText(bank.accountHolder, 120),
+        accountNumber: sanitizeText(bank.accountNumber, 40),
+        iban: sanitizeText(bank.iban, 40).toUpperCase().replace(/\s+/g, ""),
+        active: bank.active ?? true,
+      };
+      commitCoreUpdate((prev) => {
+        const list = prev.settings.bankAccounts ?? INITIAL_BANK_ACCOUNTS;
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            bankAccounts: [...list, newBank],
+          },
+        };
+      });
+    },
+    [commitCoreUpdate]
+  );
+
+  const updateBankAccount = useCallback(
+    (bank: BankAccount) => {
+      const cleanBank: BankAccount = {
+        ...bank,
+        bankName: sanitizeText(bank.bankName, 80),
+        accountHolder: sanitizeText(bank.accountHolder, 120),
+        accountNumber: sanitizeText(bank.accountNumber, 40),
+        iban: sanitizeText(bank.iban, 40).toUpperCase().replace(/\s+/g, ""),
+      };
+      commitCoreUpdate((prev) => {
+        const list = prev.settings.bankAccounts ?? INITIAL_BANK_ACCOUNTS;
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            bankAccounts: list.map((b) => (b.id === cleanBank.id ? cleanBank : b)),
+          },
+        };
+      });
+    },
+    [commitCoreUpdate]
+  );
+
+  const deleteBankAccount = useCallback(
+    (bankId: string) => {
+      commitCoreUpdate((prev) => {
+        const list = prev.settings.bankAccounts ?? INITIAL_BANK_ACCOUNTS;
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            bankAccounts: list.filter((b) => b.id !== bankId),
+          },
+        };
+      });
+    },
+    [commitCoreUpdate]
+  );
+
+  const updatePaymentMethod = useCallback(
+    (method: PaymentMethodConfig) => {
+      const cleanMethod: PaymentMethodConfig = {
+        ...method,
+        label: sanitizeText(method.label, 80),
+        description: sanitizeText(method.description, 200),
+        details: method.details ? sanitizeText(method.details, 220) : undefined,
+      };
+      commitCoreUpdate((prev) => {
+        const list = prev.settings.paymentMethods ?? INITIAL_PAYMENT_METHODS;
+        const exists = list.some((m) => m.id === cleanMethod.id);
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            paymentMethods: exists
+              ? list.map((m) => (m.id === cleanMethod.id ? cleanMethod : m))
+              : [...list, cleanMethod],
+          },
+        };
+      });
+    },
+    [commitCoreUpdate]
+  );
+
+  const togglePaymentMethodActive = useCallback(
+    (methodId: PaymentMethod) => {
+      commitCoreUpdate((prev) => {
+        const list = prev.settings.paymentMethods ?? INITIAL_PAYMENT_METHODS;
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            paymentMethods: list.map((m) =>
+              m.id === methodId ? { ...m, active: !m.active } : m
+            ),
+          },
+        };
+      });
+    },
+    [commitCoreUpdate]
+  );
 
   const validatePromoCode = useCallback(
     (codeInput: string): { valid: boolean; promo?: PromoCode; error?: string } => {
@@ -870,7 +1036,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       const refCode = `CDS-2026-${refNum}`;
 
       const cleanDeclaredTransfer =
-        input.paymentMethod === "bank_transfer" &&
+        isReceiptBasedPayment(input.paymentMethod) &&
         typeof input.declaredTransferAmount === "number" &&
         input.declaredTransferAmount > 0
           ? Math.min(pricing.totalAmount, Math.round(input.declaredTransferAmount))
@@ -896,6 +1062,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         packageId: input.packageId,
         billingCycle: input.billingCycle,
         paymentMethod: input.paymentMethod,
+        selectedBankId: input.selectedBankId,
         declaredTransferAmount: cleanDeclaredTransfer,
         receiptImageUrl: isSafeImageUrl(input.receiptImageUrl)
           ? input.receiptImageUrl
@@ -1092,7 +1259,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       const next27thDate = getNext27thRiyadhISO();
 
       const hasTransferReceipt =
-        targetSub.paymentMethod === "bank_transfer" &&
+        isReceiptBasedPayment(targetSub.paymentMethod) &&
         Boolean(targetSub.receiptImageUrl);
       const declaredAmt =
         typeof targetSub.declaredTransferAmount === "number" &&
@@ -1125,11 +1292,11 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
                   id: `pay-${Date.now()}`,
                   date: getRiyadhDateISO(),
                   amount: autoPaid,
-                  method: "bank_transfer",
+                  method: targetSub.paymentMethod,
                   note:
                     autoRemaining > 0
-                      ? `اعتماد دفعة تحويل جزئية (${autoPaid} ر.س) والمتبقي يستحق 27 الشهر`
-                      : "اعتماد الحوالة البنكية كاملة عند تفعيل الاشتراك",
+                      ? `اعتماد دفعة إلكترونية جزئية (${autoPaid} ر.س) والمتبقي يستحق 27 الشهر`
+                      : "اعتماد الدفع الإلكتروني كاملاً عند تفعيل الاشتراك",
                   recordedBy: "المدير العام",
                 },
               ]
@@ -1319,11 +1486,11 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
                     id: `pay-${Date.now()}`,
                     date: getRiyadhDateISO(),
                     amount: paid,
-                    method: "bank_transfer",
+                    method: target.paymentMethod,
                     note:
                       remaining > 0
                         ? `اعتماد حوالة جزئية (${paid} ر.س) والمتبقي يستحق 27 الشهر`
-                        : "اعتماد إيصال التحويل البنكي",
+                        : "اعتماد إيصال السداد الإلكتروني",
                     recordedBy: "المحاسب المالي",
                   },
                   ...target.paymentHistory,
@@ -1790,6 +1957,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  // Strict Single-Role Authentication (clears other roles immediately)
   const authenticateParent = useCallback(
     (username: string, password: string): Subscription | null => {
       const cleanUser = sanitizeText(username, 80).toLowerCase();
@@ -1804,6 +1972,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
               s.password === password))
       );
       if (match) {
+        clearAllSessionAuthKeys();
         const session: ParentAuthSession = {
           role: "parent",
           parentId: match.id,
@@ -1811,8 +1980,10 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           displayName: match.parentName,
           issuedAt: Date.now(),
         };
+        setAdminAuth(null);
+        setDriverAuth(null);
         setParentAuth(session);
-        writeIsolatedAuth(PARENT_AUTH_KEY, session);
+        writeSessionAuth(PARENT_AUTH_KEY, session);
         return match;
       }
       return null;
@@ -1837,6 +2008,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           cleanUser === gm.username.trim().toLowerCase() &&
           cleanPass === gm.password
         ) {
+          clearAllSessionAuthKeys();
           const session: AdminAuthSession = {
             role: "general_manager",
             activeViewRole: "general_manager",
@@ -1844,8 +2016,10 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
             displayName: "المدير العام",
             issuedAt: Date.now(),
           };
+          setParentAuth(null);
+          setDriverAuth(null);
           setAdminAuth(session);
-          writeIsolatedAuth(ADMIN_AUTH_KEY, session);
+          writeSessionAuth(ADMIN_AUTH_KEY, session);
           return session;
         }
         if (
@@ -1853,6 +2027,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
             (acc.username === "acc" && cleanUser === "accountant")) &&
           cleanPass === acc.password
         ) {
+          clearAllSessionAuthKeys();
           const session: AdminAuthSession = {
             role: "accountant",
             activeViewRole: "accountant",
@@ -1860,8 +2035,10 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
             displayName: "المحاسب المالي",
             issuedAt: Date.now(),
           };
+          setParentAuth(null);
+          setDriverAuth(null);
           setAdminAuth(session);
-          writeIsolatedAuth(ADMIN_AUTH_KEY, session);
+          writeSessionAuth(ADMIN_AUTH_KEY, session);
           return session;
         }
         return null;
@@ -1874,6 +2051,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           cleanUser === drv.username.trim().toLowerCase() &&
           cleanPass === drv.password
         ) {
+          clearAllSessionAuthKeys();
           const session: DriverAuthSession = {
             role: "driver",
             username: drv.username,
@@ -1881,8 +2059,10 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
             busId: buses[0]?.id,
             issuedAt: Date.now(),
           };
+          setParentAuth(null);
+          setAdminAuth(null);
           setDriverAuth(session);
-          writeIsolatedAuth(DRIVER_AUTH_KEY, session);
+          writeSessionAuth(DRIVER_AUTH_KEY, session);
           return session;
         }
         const normalizedPhoneInput = normalizeDigits(username.trim());
@@ -1890,6 +2070,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           (b) => b.driverPhone === normalizedPhoneInput && cleanPass === "1234"
         );
         if (matchedBus) {
+          clearAllSessionAuthKeys();
           const session: DriverAuthSession = {
             role: "driver",
             username: matchedBus.driverPhone,
@@ -1897,8 +2078,10 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
             busId: matchedBus.id,
             issuedAt: Date.now(),
           };
+          setParentAuth(null);
+          setAdminAuth(null);
           setDriverAuth(session);
-          writeIsolatedAuth(DRIVER_AUTH_KEY, session);
+          writeSessionAuth(DRIVER_AUTH_KEY, session);
           return session;
         }
         return null;
@@ -1913,24 +2096,24 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
     setAdminAuth((prev) => {
       if (!prev || prev.role !== "general_manager") return prev;
       const updated: AdminAuthSession = { ...prev, activeViewRole: role };
-      writeIsolatedAuth(ADMIN_AUTH_KEY, updated);
+      writeSessionAuth(ADMIN_AUTH_KEY, updated);
       return updated;
     });
   }, []);
 
   const logoutParent = useCallback(() => {
     setParentAuth(null);
-    writeIsolatedAuth(PARENT_AUTH_KEY, null);
+    writeSessionAuth(PARENT_AUTH_KEY, null);
   }, []);
 
   const logoutAdmin = useCallback(() => {
     setAdminAuth(null);
-    writeIsolatedAuth(ADMIN_AUTH_KEY, null);
+    writeSessionAuth(ADMIN_AUTH_KEY, null);
   }, []);
 
   const logoutDriver = useCallback(() => {
     setDriverAuth(null);
-    writeIsolatedAuth(DRIVER_AUTH_KEY, null);
+    writeSessionAuth(DRIVER_AUTH_KEY, null);
   }, []);
 
   const updateSiteContent = useCallback(
@@ -1996,12 +2179,19 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       ? "accountant"
       : adminAuth?.activeViewRole ?? "general_manager";
 
+  const bankAccounts =
+    coreState.settings.bankAccounts ?? INITIAL_BANK_ACCOUNTS;
+  const paymentMethods =
+    coreState.settings.paymentMethods ?? INITIAL_PAYMENT_METHODS;
+
   const value = useMemo<SchoolBusContextValue>(
     () => ({
       isHydrated,
       storageWarning,
       clearStorageWarning,
       settings: coreState.settings,
+      bankAccounts,
+      paymentMethods,
       siteContent: coreState.siteContent,
       packages: coreState.packages,
       buses: coreState.buses,
@@ -2024,6 +2214,11 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       logoutDriver,
       updateSiteContent,
       updateSettings,
+      addBankAccount,
+      updateBankAccount,
+      deleteBankAccount,
+      updatePaymentMethod,
+      togglePaymentMethodActive,
       updateStaffCredentials,
       updateParentCredentials,
       markAllParentNotificationsRead,
@@ -2060,6 +2255,8 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       storageWarning,
       clearStorageWarning,
       coreState,
+      bankAccounts,
+      paymentMethods,
       subscriptions,
       parentAuth,
       adminAuth,
@@ -2074,6 +2271,11 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       logoutDriver,
       updateSiteContent,
       updateSettings,
+      addBankAccount,
+      updateBankAccount,
+      deleteBankAccount,
+      updatePaymentMethod,
+      togglePaymentMethodActive,
       updateStaffCredentials,
       updateParentCredentials,
       markAllParentNotificationsRead,
