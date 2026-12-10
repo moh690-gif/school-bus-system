@@ -235,10 +235,9 @@ function ParentPortalInner() {
   const chosenBank =
     activeBanks.find((b) => b.id === selectedBankId) ?? activeBanks[0];
 
-  const adminWhatsappRaw =
-    settings.whatsappNumber || settings.supportPhone || "";
+  const adminWhatsappRaw = settings.whatsappNumber || "";
   const adminWhatsappIntl = toIntlPhone(adminWhatsappRaw);
-  const adminCallRaw = settings.supportPhone || settings.whatsappNumber || "";
+  const adminCallRaw = settings.whatsappNumber || "";
 
   const handleCopyText = async (idKey: string, text: string) => {
     try {
