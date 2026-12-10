@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -66,6 +67,7 @@ function formatNowArabic(): string {
 }
 
 function DriverFieldInner() {
+  const router = useRouter();
   const {
     isHydrated,
     driverAuth,
@@ -92,6 +94,14 @@ function DriverFieldInner() {
     notes?: string;
     url: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (driverAuth?.busId) {
+      setSelectedBusId(driverAuth.busId);
+    } else if (buses[0]?.id && !selectedBusId) {
+      setSelectedBusId(buses[0].id);
+    }
+  }, [driverAuth?.busId, buses, selectedBusId]);
 
   const isDriverAuthorized = driverAuth?.role === "driver";
   const selectedBus = buses.find((b) => b.id === selectedBusId) ?? buses[0];
@@ -330,7 +340,10 @@ function DriverFieldInner() {
           </div>
           <button
             type="button"
-            onClick={logoutDriver}
+            onClick={() => {
+              logoutDriver();
+              router.push("/");
+            }}
             className="inline-flex w-fit items-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-red-300 hover:text-red-700"
           >
             <LogOut className="h-3.5 w-3.5" />
