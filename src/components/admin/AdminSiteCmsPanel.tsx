@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
-import { Plus, Trash2, Upload } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Check, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
 import { useSchoolBus } from "@/context/SchoolBusContext";
 import { compressImageFile } from "@/lib/imageCompression";
+import { InstitutionalSettings, SiteContentConfig } from "@/types/transport";
 
 const PAGE_ROUTES = [
   { value: "/", label: "الصفحة الرئيسية (/)" },
@@ -18,13 +19,55 @@ const PAGE_ROUTES = [
 export function AdminSiteCmsPanel() {
   const { siteContent, updateSiteContent, settings, updateSettings } =
     useSchoolBus();
+
+  const [draftContent, setDraftContent] =
+    useState<SiteContentConfig>(siteContent);
+  const [draftSettings, setDraftSettings] =
+    useState<InstitutionalSettings>(settings);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [savedToast, setSavedToast] = useState("");
   const [errorToast, setErrorToast] = useState("");
 
-  const notifySaved = (msg = "تم حفظ التعديلات وتطبيقها على الموقع فوراً.") => {
+  useEffect(() => {
+    if (!hasUnsavedChanges) {
+      setDraftContent(siteContent);
+    }
+  }, [siteContent, hasUnsavedChanges]);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) {
+      setDraftSettings(settings);
+    }
+  }, [settings, hasUnsavedChanges]);
+
+  const patchContent = (
+    updater: (prev: SiteContentConfig) => SiteContentConfig
+  ) => {
+    setDraftContent((prev) => updater(prev));
+    setHasUnsavedChanges(true);
+  };
+
+  const patchSettings = (
+    updater: (prev: InstitutionalSettings) => InstitutionalSettings
+  ) => {
+    setDraftSettings((prev) => updater(prev));
+    setHasUnsavedChanges(true);
+  };
+
+  const handleSaveAll = () => {
     setErrorToast("");
-    setSavedToast(msg);
-    setTimeout(() => setSavedToast(""), 2800);
+    updateSiteContent(() => draftContent);
+    updateSettings(() => draftSettings);
+    setHasUnsavedChanges(false);
+    setSavedToast("تم حفظ جميع التعديلات وتثبيتها على الموقع بنجاح.");
+    setTimeout(() => setSavedToast(""), 3500);
+  };
+
+  const handleDiscardChanges = () => {
+    setDraftContent(siteContent);
+    setDraftSettings(settings);
+    setHasUnsavedChanges(false);
+    setErrorToast("");
   };
 
   const handleUploadImage = async (
@@ -34,13 +77,13 @@ export function AdminSiteCmsPanel() {
     setErrorToast("");
     try {
       const compressed = await compressImageFile(file, {
-        maxDimension: 1000,
-        quality: 0.7,
-        maxBytes: 200 * 1024,
+        maxDimension: 900,
+        quality: 0.65,
+        maxBytes: 140 * 1024,
       });
       onUrl(compressed.dataUrl);
       const kb = Math.max(1, Math.round(compressed.compressedBytes / 1024));
-      notifySaved(`تم ضغط الصورة (${kb} KB) وتحديثها على الموقع.`);
+      setSavedToast(`تم تجهيز الصورة (${kb} KB) — اضغط «حفظ واعتماد التغييرات» لتثبيتها.`);
     } catch (err) {
       setErrorToast(
         err instanceof Error ? err.message : "تعذر ضغط الصورة المرفوعة."
@@ -48,29 +91,61 @@ export function AdminSiteCmsPanel() {
     }
   };
 
-  const servicePillars = siteContent.servicePillars ?? [];
+  const servicePillars = draftContent.servicePillars ?? [];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
+      <div className="sticky top-2 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-md px-5 py-4 shadow-sm">
         <div>
           <h2 className="text-base font-bold text-[#111827]">
             مركز التحكم الشامل في الصفحة الرئيسية والموقع
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            تعديل كامل الصور، النصوص، الأزرار، ووجهات الانتقال لكل قسم في الصفحة الرئيسية وباقي الصفحات فورياً.
+            عدّل النصوص والصور والبطاقات بحرية، ثم اضغط زر الحفظ لتثبيت التعديلات في قاعدة البيانات.
           </p>
         </div>
-        {savedToast && (
-          <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3.5 py-1.5 text-xs font-bold text-emerald-700">
-            {savedToast}
-          </span>
-        )}
-        {errorToast && (
-          <span className="rounded-full bg-red-50 border border-red-200 px-3.5 py-1.5 text-xs font-bold text-red-700">
-            {errorToast}
-          </span>
-        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {savedToast && (
+            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3.5 py-1.5 text-xs font-bold text-emerald-700">
+              {savedToast}
+            </span>
+          )}
+          {errorToast && (
+            <span className="rounded-full bg-red-50 border border-red-200 px-3.5 py-1.5 text-xs font-bold text-red-700">
+              {errorToast}
+            </span>
+          )}
+
+          {hasUnsavedChanges && (
+            <button
+              type="button"
+              onClick={handleDiscardChanges}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>تراجع</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSaveAll}
+            disabled={!hasUnsavedChanges}
+            className={`inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-bold text-white transition-colors ${
+              hasUnsavedChanges
+                ? "bg-[#E85D2A] hover:bg-[#D14B1A] shadow-sm"
+                : "bg-slate-400 cursor-not-allowed"
+            }`}
+          >
+            <Check className="h-4 w-4" />
+            <span>
+              {hasUnsavedChanges
+                ? "حفظ واعتماد التغييرات"
+                : "جميع التغييرات محفوظة"}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* 1. Header, Phone Numbers & Social Accounts */}
@@ -86,10 +161,10 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={settings.schoolName}
+              value={draftSettings.schoolName}
               onChange={(e) => {
-                updateSettings((p) => ({ ...p, schoolName: e.target.value }));
-                notifySaved();
+                const val = e.target.value;
+                patchSettings((p) => ({ ...p, schoolName: val }));
               }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
             />
@@ -100,13 +175,13 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.headerPortalBtnText}
+              value={draftContent.headerPortalBtnText}
               onChange={(e) => {
-                updateSiteContent((p) => ({
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  headerPortalBtnText: e.target.value,
+                  headerPortalBtnText: val,
                 }));
-                notifySaved();
               }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
             />
@@ -116,13 +191,13 @@ export function AdminSiteCmsPanel() {
               وجهة زر السهم البرتقالي في الهيدر
             </label>
             <select
-              value={siteContent.headerActionHref || "/subscribe"}
+              value={draftContent.headerActionHref || "/subscribe"}
               onChange={(e) => {
-                updateSiteContent((p) => ({
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  headerActionHref: e.target.value,
+                  headerActionHref: val,
                 }));
-                notifySaved();
               }}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#1B5DA6]"
             >
@@ -140,15 +215,14 @@ export function AdminSiteCmsPanel() {
             <input
               type="text"
               dir="ltr"
-              value={settings.fleetSupervisorPhone}
+              value={draftSettings.fleetSupervisorPhone}
               onChange={(e) => {
                 const val = e.target.value;
-                updateSettings((p) => ({
+                patchSettings((p) => ({
                   ...p,
                   fleetSupervisorPhone: val,
                   whatsappNumber: val.replace(/\D/g, ""),
                 }));
-                notifySaved();
               }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-right text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
             />
@@ -160,13 +234,13 @@ export function AdminSiteCmsPanel() {
             <input
               type="text"
               dir="ltr"
-              value={settings.accountingPhone}
+              value={draftSettings.accountingPhone}
               onChange={(e) => {
-                updateSettings((p) => ({
+                const val = e.target.value;
+                patchSettings((p) => ({
                   ...p,
-                  accountingPhone: e.target.value,
+                  accountingPhone: val,
                 }));
-                notifySaved();
               }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-right text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
             />
@@ -182,13 +256,14 @@ export function AdminSiteCmsPanel() {
             <input
               type="url"
               dir="ltr"
-              value={settings.social.x}
-              onChange={(e) =>
-                updateSettings((p) => ({
+              value={draftSettings.social.x}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchSettings((p) => ({
                   ...p,
-                  social: { ...p.social, x: e.target.value },
-                }))
-              }
+                  social: { ...p.social, x: val },
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
             />
           </div>
@@ -199,13 +274,14 @@ export function AdminSiteCmsPanel() {
             <input
               type="url"
               dir="ltr"
-              value={settings.social.instagram}
-              onChange={(e) =>
-                updateSettings((p) => ({
+              value={draftSettings.social.instagram}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchSettings((p) => ({
                   ...p,
-                  social: { ...p.social, instagram: e.target.value },
-                }))
-              }
+                  social: { ...p.social, instagram: val },
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
             />
           </div>
@@ -216,13 +292,14 @@ export function AdminSiteCmsPanel() {
             <input
               type="url"
               dir="ltr"
-              value={settings.social.snapchat}
-              onChange={(e) =>
-                updateSettings((p) => ({
+              value={draftSettings.social.snapchat}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchSettings((p) => ({
                   ...p,
-                  social: { ...p.social, snapchat: e.target.value },
-                }))
-              }
+                  social: { ...p.social, snapchat: val },
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
             />
           </div>
@@ -233,13 +310,14 @@ export function AdminSiteCmsPanel() {
             <input
               type="url"
               dir="ltr"
-              value={settings.social.tiktok}
-              onChange={(e) =>
-                updateSettings((p) => ({
+              value={draftSettings.social.tiktok}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchSettings((p) => ({
                   ...p,
-                  social: { ...p.social, tiktok: e.target.value },
-                }))
-              }
+                  social: { ...p.social, tiktok: val },
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
             />
           </div>
@@ -254,7 +332,7 @@ export function AdminSiteCmsPanel() {
             <button
               type="button"
               onClick={() =>
-                updateSiteContent((p) => ({
+                patchContent((p) => ({
                   ...p,
                   navLinks: [
                     ...p.navLinks,
@@ -269,7 +347,7 @@ export function AdminSiteCmsPanel() {
             </button>
           </div>
           <div className="space-y-2">
-            {siteContent.navLinks.map((nav, idx) => (
+            {draftContent.navLinks.map((nav, idx) => (
               <div
                 key={nav.id}
                 className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 sm:grid-cols-12"
@@ -279,7 +357,7 @@ export function AdminSiteCmsPanel() {
                   value={nav.label}
                   onChange={(e) => {
                     const val = e.target.value;
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       navLinks: p.navLinks.map((n, i) =>
                         i === idx ? { ...n, label: val } : n
@@ -293,7 +371,7 @@ export function AdminSiteCmsPanel() {
                   value={nav.href}
                   onChange={(e) => {
                     const val = e.target.value;
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       navLinks: p.navLinks.map((n, i) =>
                         i === idx ? { ...n, href: val } : n
@@ -310,9 +388,9 @@ export function AdminSiteCmsPanel() {
                 </select>
                 <button
                   type="button"
-                  disabled={siteContent.navLinks.length <= 1}
+                  disabled={draftContent.navLinks.length <= 1}
                   onClick={() =>
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       navLinks: p.navLinks.filter((_, i) => i !== idx),
                     }))
@@ -336,7 +414,7 @@ export function AdminSiteCmsPanel() {
           <button
             type="button"
             onClick={() =>
-              updateSiteContent((p) => ({
+              patchContent((p) => ({
                 ...p,
                 heroSlides: [
                   ...p.heroSlides,
@@ -364,13 +442,14 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.heroTitleLine1}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.heroTitleLine1}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  heroTitleLine1: e.target.value,
-                }))
-              }
+                  heroTitleLine1: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
             />
           </div>
@@ -380,13 +459,14 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.heroTitleLine2}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.heroTitleLine2}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  heroTitleLine2: e.target.value,
-                }))
-              }
+                  heroTitleLine2: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
             />
           </div>
@@ -396,13 +476,14 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.heroTrustLabel}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.heroTrustLabel}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  heroTrustLabel: e.target.value,
-                }))
-              }
+                  heroTrustLabel: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
             />
           </div>
@@ -412,13 +493,14 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.heroTrustStars}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.heroTrustStars}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  heroTrustStars: e.target.value,
-                }))
-              }
+                  heroTrustStars: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
             />
           </div>
@@ -427,13 +509,14 @@ export function AdminSiteCmsPanel() {
               الصفحة التي ينتقل إليها زر السهم داخل صورة الهيرو
             </label>
             <select
-              value={siteContent.heroCutoutHref || "/subscribe"}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.heroCutoutHref || "/subscribe"}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  heroCutoutHref: e.target.value,
-                }))
-              }
+                  heroCutoutHref: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#1B5DA6]"
             >
               {PAGE_ROUTES.map((r) => (
@@ -446,7 +529,7 @@ export function AdminSiteCmsPanel() {
         </div>
 
         <div className="space-y-4">
-          {siteContent.heroSlides.map((slide, idx) => (
+          {draftContent.heroSlides.map((slide, idx) => (
             <div
               key={slide.id}
               className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 sm:grid-cols-12"
@@ -472,7 +555,7 @@ export function AdminSiteCmsPanel() {
                         const f = e.target.files?.[0];
                         if (f) {
                           handleUploadImage(f, (url) =>
-                            updateSiteContent((p) => ({
+                            patchContent((p) => ({
                               ...p,
                               heroSlides: p.heroSlides.map((s, i) =>
                                 i === idx ? { ...s, image: url } : s
@@ -483,11 +566,11 @@ export function AdminSiteCmsPanel() {
                       }}
                     />
                   </label>
-                  {siteContent.heroSlides.length > 1 && (
+                  {draftContent.heroSlides.length > 1 && (
                     <button
                       type="button"
                       onClick={() =>
-                        updateSiteContent((p) => ({
+                        patchContent((p) => ({
                           ...p,
                           heroSlides: p.heroSlides.filter((_, i) => i !== idx),
                         }))
@@ -508,7 +591,7 @@ export function AdminSiteCmsPanel() {
                     value={slide.tag}
                     onChange={(e) => {
                       const val = e.target.value;
-                      updateSiteContent((p) => ({
+                      patchContent((p) => ({
                         ...p,
                         heroSlides: p.heroSlides.map((s, i) =>
                           i === idx ? { ...s, tag: val } : s
@@ -523,7 +606,7 @@ export function AdminSiteCmsPanel() {
                     value={slide.title}
                     onChange={(e) => {
                       const val = e.target.value;
-                      updateSiteContent((p) => ({
+                      patchContent((p) => ({
                         ...p,
                         heroSlides: p.heroSlides.map((s, i) =>
                           i === idx ? { ...s, title: val } : s
@@ -539,7 +622,7 @@ export function AdminSiteCmsPanel() {
                   value={slide.subtitle}
                   onChange={(e) => {
                     const val = e.target.value;
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       heroSlides: p.heroSlides.map((s, i) =>
                         i === idx ? { ...s, subtitle: val } : s
@@ -564,7 +647,7 @@ export function AdminSiteCmsPanel() {
           <button
             type="button"
             onClick={() =>
-              updateSiteContent((p) => ({
+              patchContent((p) => ({
                 ...p,
                 photoCards: [
                   ...p.photoCards,
@@ -593,13 +676,14 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.cardsSectionBadge}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.cardsSectionBadge}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  cardsSectionBadge: e.target.value,
-                }))
-              }
+                  cardsSectionBadge: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
             />
           </div>
@@ -609,20 +693,21 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.cardsSectionTitle}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.cardsSectionTitle}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  cardsSectionTitle: e.target.value,
-                }))
-              }
+                  cardsSectionTitle: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {siteContent.photoCards.map((card, idx) => (
+          {draftContent.photoCards.map((card, idx) => (
             <div
               key={card.id}
               className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2.5"
@@ -642,7 +727,7 @@ export function AdminSiteCmsPanel() {
                         const f = e.target.files?.[0];
                         if (f) {
                           handleUploadImage(f, (url) =>
-                            updateSiteContent((p) => ({
+                            patchContent((p) => ({
                               ...p,
                               photoCards: p.photoCards.map((c, i) =>
                                 i === idx ? { ...c, image: url } : c
@@ -653,11 +738,11 @@ export function AdminSiteCmsPanel() {
                       }}
                     />
                   </label>
-                  {siteContent.photoCards.length > 1 && (
+                  {draftContent.photoCards.length > 1 && (
                     <button
                       type="button"
                       onClick={() =>
-                        updateSiteContent((p) => ({
+                        patchContent((p) => ({
                           ...p,
                           photoCards: p.photoCards.filter((_, i) => i !== idx),
                         }))
@@ -680,7 +765,7 @@ export function AdminSiteCmsPanel() {
                 value={card.title}
                 onChange={(e) => {
                   const val = e.target.value;
-                  updateSiteContent((p) => ({
+                  patchContent((p) => ({
                     ...p,
                     photoCards: p.photoCards.map((c, i) =>
                       i === idx ? { ...c, title: val } : c
@@ -695,7 +780,7 @@ export function AdminSiteCmsPanel() {
                 value={card.subtitle}
                 onChange={(e) => {
                   const val = e.target.value;
-                  updateSiteContent((p) => ({
+                  patchContent((p) => ({
                     ...p,
                     photoCards: p.photoCards.map((c, i) =>
                       i === idx ? { ...c, subtitle: val } : c
@@ -709,7 +794,7 @@ export function AdminSiteCmsPanel() {
                 value={card.href}
                 onChange={(e) => {
                   const val = e.target.value;
-                  updateSiteContent((p) => ({
+                  patchContent((p) => ({
                     ...p,
                     photoCards: p.photoCards.map((c, i) =>
                       i === idx ? { ...c, href: val } : c
@@ -730,7 +815,7 @@ export function AdminSiteCmsPanel() {
                   checked={card.requiresAuth}
                   onChange={(e) => {
                     const checked = e.target.checked;
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       photoCards: p.photoCards.map((c, i) =>
                         i === idx ? { ...c, requiresAuth: checked } : c
@@ -746,7 +831,7 @@ export function AdminSiteCmsPanel() {
         </div>
       </div>
 
-      {/* 4. Radial Services Hub Editor (Every Pillar Image, Text, CTA & Target Page) */}
+      {/* 4. Radial Services Hub Editor */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-xs">
         <h3 className="border-b border-slate-200 pb-3 text-sm font-bold text-[#111827]">
           4. مركز الخدمات التفاعلي (الدائرة الوسطى والروابط في الصفحة الرئيسية)
@@ -759,13 +844,14 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.servicesSectionBadge || ""}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.servicesSectionBadge || ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  servicesSectionBadge: e.target.value,
-                }))
-              }
+                  servicesSectionBadge: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
             />
           </div>
@@ -775,13 +861,14 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.servicesSectionTitle || ""}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.servicesSectionTitle || ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  servicesSectionTitle: e.target.value,
-                }))
-              }
+                  servicesSectionTitle: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
             />
           </div>
@@ -791,13 +878,14 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.servicesSectionLinkLabel || ""}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.servicesSectionLinkLabel || ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  servicesSectionLinkLabel: e.target.value,
-                }))
-              }
+                  servicesSectionLinkLabel: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
             />
           </div>
@@ -806,13 +894,14 @@ export function AdminSiteCmsPanel() {
               وجهة الرابط الجانبي
             </label>
             <select
-              value={siteContent.servicesSectionLinkHref || "/packages"}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.servicesSectionLinkHref || "/packages"}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  servicesSectionLinkHref: e.target.value,
-                }))
-              }
+                  servicesSectionLinkHref: val,
+                }));
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#1B5DA6]"
             >
               {PAGE_ROUTES.map((r) => (
@@ -844,7 +933,7 @@ export function AdminSiteCmsPanel() {
                       const f = e.target.files?.[0];
                       if (f) {
                         handleUploadImage(f, (url) =>
-                          updateSiteContent((p) => ({
+                          patchContent((p) => ({
                             ...p,
                             servicePillars: (p.servicePillars ?? []).map(
                               (sp, i) => (i === idx ? { ...sp, image: url } : sp)
@@ -866,7 +955,7 @@ export function AdminSiteCmsPanel() {
                 value={pillar.label}
                 onChange={(e) => {
                   const val = e.target.value;
-                  updateSiteContent((p) => ({
+                  patchContent((p) => ({
                     ...p,
                     servicePillars: (p.servicePillars ?? []).map((sp, i) =>
                       i === idx ? { ...sp, label: val } : sp
@@ -881,7 +970,7 @@ export function AdminSiteCmsPanel() {
                 value={pillar.text}
                 onChange={(e) => {
                   const val = e.target.value;
-                  updateSiteContent((p) => ({
+                  patchContent((p) => ({
                     ...p,
                     servicePillars: (p.servicePillars ?? []).map((sp, i) =>
                       i === idx ? { ...sp, text: val } : sp
@@ -897,7 +986,7 @@ export function AdminSiteCmsPanel() {
                   value={pillar.cta}
                   onChange={(e) => {
                     const val = e.target.value;
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       servicePillars: (p.servicePillars ?? []).map((sp, i) =>
                         i === idx ? { ...sp, cta: val } : sp
@@ -911,7 +1000,7 @@ export function AdminSiteCmsPanel() {
                   value={pillar.href}
                   onChange={(e) => {
                     const val = e.target.value;
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       servicePillars: (p.servicePillars ?? []).map((sp, i) =>
                         i === idx ? { ...sp, href: val } : sp
@@ -932,7 +1021,7 @@ export function AdminSiteCmsPanel() {
         </div>
       </div>
 
-      {/* 5. Bottom CTA Section (Background Image, Headline, Subtitle, Both Buttons & Routes) */}
+      {/* 5. Bottom CTA Section */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 shadow-xs">
         <h3 className="border-b border-slate-200 pb-3 text-sm font-bold text-[#111827]">
           5. القسم السفلي في الصفحة الرئيسية (صورة الخلفية والنصوص والأزرار)
@@ -940,7 +1029,7 @@ export function AdminSiteCmsPanel() {
 
         <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
           <img
-            src={siteContent.ctaBackgroundImage || "/hero-3.webp"}
+            src={draftContent.ctaBackgroundImage || "/hero-3.webp"}
             alt="خلفية القسم السفلي"
             className="h-16 w-28 rounded-lg border border-slate-200 object-cover"
           />
@@ -955,7 +1044,7 @@ export function AdminSiteCmsPanel() {
                 const f = e.target.files?.[0];
                 if (f) {
                   handleUploadImage(f, (url) =>
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       ctaBackgroundImage: url,
                     }))
@@ -972,10 +1061,11 @@ export function AdminSiteCmsPanel() {
           </label>
           <input
             type="text"
-            value={siteContent.ctaHeadline}
-            onChange={(e) =>
-              updateSiteContent((p) => ({ ...p, ctaHeadline: e.target.value }))
-            }
+            value={draftContent.ctaHeadline}
+            onChange={(e) => {
+              const val = e.target.value;
+              patchContent((p) => ({ ...p, ctaHeadline: val }));
+            }}
             className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
           />
         </div>
@@ -986,10 +1076,11 @@ export function AdminSiteCmsPanel() {
           </label>
           <textarea
             rows={2}
-            value={siteContent.ctaSubtitle}
-            onChange={(e) =>
-              updateSiteContent((p) => ({ ...p, ctaSubtitle: e.target.value }))
-            }
+            value={draftContent.ctaSubtitle}
+            onChange={(e) => {
+              const val = e.target.value;
+              patchContent((p) => ({ ...p, ctaSubtitle: val }));
+            }}
             className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
           />
         </div>
@@ -1001,23 +1092,25 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.ctaPrimaryLabel}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.ctaPrimaryLabel}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  ctaPrimaryLabel: e.target.value,
-                }))
-              }
+                  ctaPrimaryLabel: val,
+                }));
+              }}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold"
             />
             <select
-              value={siteContent.ctaPrimaryHref}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.ctaPrimaryHref}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  ctaPrimaryHref: e.target.value,
-                }))
-              }
+                  ctaPrimaryHref: val,
+                }));
+              }}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
             >
               {PAGE_ROUTES.map((r) => (
@@ -1034,23 +1127,25 @@ export function AdminSiteCmsPanel() {
             </label>
             <input
               type="text"
-              value={siteContent.ctaSecondaryLabel}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.ctaSecondaryLabel}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  ctaSecondaryLabel: e.target.value,
-                }))
-              }
+                  ctaSecondaryLabel: val,
+                }));
+              }}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold"
             />
             <select
-              value={siteContent.ctaSecondaryHref}
-              onChange={(e) =>
-                updateSiteContent((p) => ({
+              value={draftContent.ctaSecondaryHref}
+              onChange={(e) => {
+                const val = e.target.value;
+                patchContent((p) => ({
                   ...p,
-                  ctaSecondaryHref: e.target.value,
-                }))
-              }
+                  ctaSecondaryHref: val,
+                }));
+              }}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
             >
               {PAGE_ROUTES.map((r) => (
@@ -1063,7 +1158,7 @@ export function AdminSiteCmsPanel() {
         </div>
       </div>
 
-      {/* 6. Safety Guidelines Editor (/subscribe) */}
+      {/* 6. Safety Guidelines Editor */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3">
           <h3 className="text-sm font-bold text-[#111827]">
@@ -1072,7 +1167,7 @@ export function AdminSiteCmsPanel() {
           <button
             type="button"
             onClick={() =>
-              updateSiteContent((p) => ({
+              patchContent((p) => ({
                 ...p,
                 safetyGuidelines: [...p.safetyGuidelines, "بند سلامة جديد"],
               }))
@@ -1085,14 +1180,14 @@ export function AdminSiteCmsPanel() {
         </div>
 
         <div className="space-y-2">
-          {siteContent.safetyGuidelines.map((rule, idx) => (
+          {draftContent.safetyGuidelines.map((rule, idx) => (
             <div key={idx} className="flex items-center gap-2">
               <input
                 type="text"
                 value={rule}
                 onChange={(e) => {
                   const val = e.target.value;
-                  updateSiteContent((p) => ({
+                  patchContent((p) => ({
                     ...p,
                     safetyGuidelines: p.safetyGuidelines.map((r, i) =>
                       i === idx ? val : r
@@ -1104,7 +1199,7 @@ export function AdminSiteCmsPanel() {
               <button
                 type="button"
                 onClick={() =>
-                  updateSiteContent((p) => ({
+                  patchContent((p) => ({
                     ...p,
                     safetyGuidelines: p.safetyGuidelines.filter((_, i) => i !== idx),
                   }))
@@ -1118,7 +1213,7 @@ export function AdminSiteCmsPanel() {
         </div>
       </div>
 
-      {/* 7. FAQ Items Editor (/faq) */}
+      {/* 7. FAQ Items Editor */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3">
           <h3 className="text-sm font-bold text-[#111827]">
@@ -1127,7 +1222,7 @@ export function AdminSiteCmsPanel() {
           <button
             type="button"
             onClick={() =>
-              updateSiteContent((p) => ({
+              patchContent((p) => ({
                 ...p,
                 faqItems: [
                   ...p.faqItems,
@@ -1147,7 +1242,7 @@ export function AdminSiteCmsPanel() {
         </div>
 
         <div className="space-y-3">
-          {siteContent.faqItems.map((item, idx) => (
+          {draftContent.faqItems.map((item, idx) => (
             <div
               key={item.id}
               className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2"
@@ -1158,7 +1253,7 @@ export function AdminSiteCmsPanel() {
                   value={item.q}
                   onChange={(e) => {
                     const val = e.target.value;
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       faqItems: p.faqItems.map((f, i) =>
                         i === idx ? { ...f, q: val } : f
@@ -1170,7 +1265,7 @@ export function AdminSiteCmsPanel() {
                 <button
                   type="button"
                   onClick={() =>
-                    updateSiteContent((p) => ({
+                    patchContent((p) => ({
                       ...p,
                       faqItems: p.faqItems.filter((_, i) => i !== idx),
                     }))
@@ -1185,7 +1280,7 @@ export function AdminSiteCmsPanel() {
                 value={item.a}
                 onChange={(e) => {
                   const val = e.target.value;
-                  updateSiteContent((p) => ({
+                  patchContent((p) => ({
                     ...p,
                     faqItems: p.faqItems.map((f, i) =>
                       i === idx ? { ...f, a: val } : f
