@@ -1,235 +1,13 @@
-import {
-  BankAccount,
-  BusInfo,
-  InstallmentRequest,
-  InstitutionalSettings,
-  LocationChangeRequest,
-  PackageTier,
-  ParentNotification,
-  PaymentMethodConfig,
-  SiteContentConfig,
-} from "@/types/transport";
-
-export const SCHOOL_GRADES: string[] = [
-  "KG1 (كي جي ون)",
-  "KG2 (كي جي تو)",
-  "الأول الابتدائي",
-  "الثاني الابتدائي",
-  "الثالث الابتدائي",
-  "الرابع الابتدائي",
-  "الخامس الابتدائي",
-  "السادس الابتدائي",
-  "الأول المتوسط",
-  "الثاني المتوسط",
-  "الثالث المتوسط",
-  "الأول الثانوي",
-  "الثاني الثانوي",
-  "الثالث الثانوي",
-];
-
-export const NAJRAN_NEIGHBORHOODS: string[] = [
-  "حي الفهد",
-  "حي الفيصلية",
-  "حي الضباط",
-  "حي العريسة",
-  "حي المخيم",
-  "حي الملك فهد",
-  "حي دحضة",
-  "حي الشرفة",
-  "حي الحرشف",
-  "حي المجمع",
-  "حي الخالدية",
-  "حي الأثايبة",
-  "أحياء نجران الأخرى",
-];
-
-export const INITIAL_BANK_ACCOUNTS: BankAccount[] = [
-  {
-    id: "bank-rajhi",
-    bankName: "مصرف الراجحي",
-    accountHolder: "مدارس الإبداع في التطوير للنقل التعليمي",
-    accountNumber: "608010167519",
-    iban: "SA0380000000608010167519",
-    active: true,
-  },
-  {
-    id: "bank-snb",
-    bankName: "البنك الأهلي السعودي (SNB)",
-    accountHolder: "مدارس الإبداع في التطوير للنقل التعليمي",
-    accountNumber: "100000000000",
-    iban: "SA0010000000000000000000",
-    active: true,
-  },
-];
-
-export const INITIAL_PAYMENT_METHODS: PaymentMethodConfig[] = [
-  {
-    id: "bank_transfer",
-    label: "تحويل بنكي (جميع البنوك)",
-    description: "اختر البنك المناسب وحوّل المبلغ مع إرفاق صورة الإيصال.",
-    requiresReceipt: true,
-    active: true,
-  },
-  {
-    id: "apple_pay",
-    label: "Apple Pay",
-    description: "الدفع السريع عبر Apple Pay (إرفاق إيصال العملية بعد السداد).",
-    details: "رابط الدفع أو رقم الحساب المخصص لـ Apple Pay",
-    requiresReceipt: true,
-    active: true,
-  },
-  {
-    id: "mada",
-    label: "بطاقة مدى / فيزا / ماستركارد",
-    description: "السداد عبر نقاط البيع أو رابط الدفع الإلكتروني ببطاقة مدى.",
-    details: "متاح السداد عبر جهاز مدى بمقر المدرسة أو رابط الفاتورة",
-    requiresReceipt: true,
-    active: true,
-  },
-  {
-    id: "stc_pay",
-    label: "STC Pay",
-    description: "تحويل فوري عبر محفظة STC Pay مع إرفاق لقطة التحويل.",
-    details: "رقم محفظة STC Pay: 0500000002",
-    requiresReceipt: true,
-    active: true,
-  },
-  {
-    id: "cash_48h",
-    label: "سداد نقدي (كاش) خلال 48 ساعة",
-    description: "يُحجز المقعد مؤقتاً لمدة 48 ساعة لحين السداد لدى صندوق المحاسبة.",
-    requiresReceipt: false,
-    active: true,
-  },
-  {
-    id: "deferred_end_month",
-    label: "سداد مؤجل (موعد السداد يوم 27)",
-    description: "تُجدول الدفعة في سجل المحاسبة وتُراجع من المدير والمحاسب.",
-    requiresReceipt: false,
-    active: true,
-  },
-];
-
-export const INSTITUTIONAL_SETTINGS: InstitutionalSettings = {
-  schoolName: "مدارس الإبداع في التطوير (CDS)",
-  platformName: "منظومة النقل المدرسي الذكي",
-  bankName: "مصرف الراجحي",
-  accountHolder: "مدارس الإبداع في التطوير للنقل التعليمي",
-  iban: "SA0380000000608010167519",
-  bankAccounts: INITIAL_BANK_ACCOUNTS,
-  paymentMethods: INITIAL_PAYMENT_METHODS,
-  fleetSupervisorName: "إدارة الحركة والنقل",
-  fleetSupervisorPhone: "0500000001",
-  accountingPhone: "0500000002",
-  whatsappNumber: "966500000001",
-  morningWindow: "06:15 ص – 07:30 ص",
-  returnWindow: "01:15 م – 02:45 م",
-  schoolLat: 17.532962,
-  schoolLng: 44.213658,
-  mapsUrl: "https://maps.google.com/?q=17.532962,44.213658",
-  social: {
-    x: "https://x.com",
-    instagram: "https://instagram.com",
-    snapchat: "https://snapchat.com",
-    tiktok: "https://tiktok.com",
-  },
-};
-
-export const INITIAL_PACKAGES: PackageTier[] = [
-  {
-    id: "pkg-north-round",
-    name: "باقة الذهاب والعودة الشاملة",
-    tagline: "نقل يومي منتظم صباحاً وظهراً مع توثيق موقع المنزل ورسائل الغياب الفورية.",
-    tripDirection: "round_trip",
-    monthlyPrice: 550,
-    termPrice: 1550,
-    annualPrice: 4400,
-    siblingDiscountPercent: 15,
-    neighborhoods: ["حي الفهد", "حي الفيصلية", "حي الضباط", "حي العريسة"],
-    features: [
-      "رحلة صباحية ومنتظمة للانصراف",
-      "تحديد دقيق لبوابة المنزل بالخريطة والقمر الصناعي",
-      "إبلاغ فوري عن الغياب وإشعار السائق مباشرة",
-      "خصم تلقائي للأشقاء في نفس العقد",
-    ],
-    badgeText: "الأكثر طلباً",
-    active: true,
-  },
-  {
-    id: "pkg-morning-only",
-    name: "باقة الذهاب الصباحي فقط",
-    tagline: "مناسبة للطلاب الذين يتولون العودة مع ذويهم بعد انتهاء اليوم الدراسي.",
-    tripDirection: "morning_only",
-    monthlyPrice: 320,
-    termPrice: 900,
-    annualPrice: 2500,
-    siblingDiscountPercent: 10,
-    neighborhoods: ["حي الفهد", "حي المخيم", "حي الملك فهد", "حي دحضة"],
-    features: [
-      "التزام تام بمواعيد الوصول الصباحية للمدرسة",
-      "متابعة حالة الطالب من بوابة ولي الأمر",
-      "دعم فني ومتابعة مباشرة مع مشرف الحركة",
-    ],
-    active: true,
-  },
-  {
-    id: "pkg-return-only",
-    name: "باقة العودة المسائية فقط",
-    tagline: "تغطية آمنة لرحلة الانصراف من المدرسة حتى بوابة المنزل المعتمدة.",
-    tripDirection: "return_only",
-    monthlyPrice: 340,
-    termPrice: 950,
-    annualPrice: 2650,
-    siblingDiscountPercent: 10,
-    neighborhoods: ["حي الضباط", "حي الشرفة", "حي الحرشف", "حي الخالدية"],
-    features: [
-      "تأكيد التسليم عند باب المنزل الموثق بالصورة والموقع",
-      "إمكانية تحديث حالة الغياب للعودة بضغطة زر",
-      "كشف مالي واضح ومواعيد سداد منتظمة",
-    ],
-    active: true,
-  },
-];
-
-export const INITIAL_BUSES: BusInfo[] = [
-  {
-    id: "bus-1",
-    busNumber: "باص 1",
-    driverName: "سائق الحافلة 1",
-    driverPhone: "0501111111",
-    plateNumber: "ب أ ص 1011",
-    routeZone: "حي الفهد وحي الفيصلية",
-    maxCapacity: 28,
-    active: true,
-  },
-  {
-    id: "bus-2",
-    busNumber: "باص 2",
-    driverName: "سائق الحافلة 2",
-    driverPhone: "0502222222",
-    plateNumber: "ب أ ص 2022",
-    routeZone: "حي الضباط وحي العريسة",
-    maxCapacity: 28,
-    active: true,
-  },
-];
-
-export const INITIAL_LOCATION_REQUESTS: LocationChangeRequest[] = [];
-
-export const INITIAL_INSTALLMENT_REQUESTS: InstallmentRequest[] = [];
-
-export const INITIAL_PARENT_NOTIFICATIONS: ParentNotification[] = [];
-
 export const INITIAL_SITE_CONTENT: SiteContentConfig = {
-  headerPortalBtnText: "دخول البوابات",
+  headerPortalBtnText: "بوابة الدخول",
   headerActionHref: "/subscribe",
   navLinks: [
     { id: "nav-home", label: "الرئيسية", href: "/" },
-    { id: "nav-packages", label: "الباقات والأسعار", href: "/packages" },
-    { id: "nav-subscribe", label: "تسجيل اشتراك", href: "/subscribe" },
-    { id: "nav-faq", label: "الأسئلة والسياسات", href: "/faq" },
+    { id: "nav-packages", label: "الباقات", href: "/packages" },
+    { id: "nav-subscribe", label: "الاشتراك", href: "/subscribe" },
+    { id: "nav-faq", label: "الأسئلة والتواصل", href: "/faq" },
   ],
-  heroTitleLine1: "نقل مدرسي آمن ومنضبط",
+  heroTitleLine1: "بمعايير أمان موثقة",
   heroTitleLine2: "لأبناء مدارس الإبداع (CDS)",
   heroTrustLabel: "انضباط وسلامة وتشغيل يومي متكامل",
   heroTrustStars: "★ ★ ★ ★ ★",
@@ -238,21 +16,21 @@ export const INITIAL_SITE_CONTENT: SiteContentConfig = {
     {
       id: "slide-1",
       image: "/hero-1.webp",
-      tag: "تغطية شاملة للأحياء",
+      tag: "تغطية شاملة • أسطول حافلات",
       title: "رحلات يومية منظمة من باب المنزل إلى المدرسة",
       subtitle: "تحديد دقيق للموقع وإشعار فوري لحالات الغياب والحضور.",
     },
     {
       id: "slide-2",
       image: "/hero-2.webp",
-      tag: "بوابة ولي الأمر",
+      tag: "أمان وموثوقية • المعرفة الداخلية",
       title: "متابعة مالية وتشغيلية سهلة في مكان واحد",
       subtitle: "اطلع على الأقساط ومواعيد يوم 27 وبلّغ عن الغياب بضغطة زر.",
     },
     {
       id: "slide-3",
       image: "/hero-3.webp",
-      tag: "إدارة وتشغيل دقيق",
+      tag: "لباب البيت • التوصيل المباشر",
       title: "توزيع ذكي للحافلات ومتابعة مستمرة للحوالات",
       subtitle: "تسجيل يدوي واستيراد ذكي للبيانات مع رسائل واتساب جاهزة.",
     },
