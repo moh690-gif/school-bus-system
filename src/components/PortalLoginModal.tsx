@@ -83,6 +83,7 @@ export function PortalLoginModal({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Forgot password state
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -95,6 +96,7 @@ export function PortalLoginModal({
       setErrorMsg("");
       setUsername("");
       setPassword("");
+      setIsSubmitting(false);
       setForgotOpen(false);
       setRecoveryIdentifier("");
       setRecoveryFeedback("");
@@ -147,8 +149,9 @@ export function PortalLoginModal({
       )}`
     : "";
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMsg("");
 
     const cleanUser = sanitizeText(username, 80);
@@ -157,99 +160,107 @@ export function PortalLoginModal({
       return;
     }
 
-    if (lockedPortal) {
-      if (activeTab === "parent") {
-        const sub = authenticateParent(cleanUser, password);
-        if (!sub) {
-          setErrorMsg(
-            "بيانات ولي الأمر غير صحيحة أو أن الاشتراك لم يُعتمد بعد."
-          );
+    setIsSubmitting(true);
+
+    try {
+      if (lockedPortal) {
+        if (activeTab === "parent") {
+          const sub = authenticateParent(cleanUser, password);
+          if (!sub) {
+            setErrorMsg(
+              "بيانات ولي الأمر غير صحيحة أو أن الاشتراك لم يُعتمد بعد."
+            );
+            return;
+          }
+          onClose();
+          if (redirectOnSuccess) router.push("/parent");
           return;
         }
-        onClose();
-        if (redirectOnSuccess) router.push("/parent");
+
+        if (activeTab === "admin") {
+          const staffSession = await loginStaff("admin", cleanUser, password);
+          if (!staffSession) {
+            setErrorMsg(
+              "اسم المستخدم أو كلمة المرور الخاصة بالإدارة غير صحيحة."
+            );
+            return;
+          }
+          onClose();
+          if (redirectOnSuccess) router.push("/admin");
+          return;
+        }
+
+        if (activeTab === "driver") {
+          const driverSession = await loginStaff("driver", cleanUser, password);
+          if (!driverSession) {
+            setErrorMsg("بيانات دخول السائق غير صحيحة.");
+            return;
+          }
+          onClose();
+          if (redirectOnSuccess) router.push("/driver");
+          return;
+        }
+      }
+
+      if (activeTab === "parent") {
+        const parentSub = authenticateParent(cleanUser, password);
+        if (parentSub) {
+          onClose();
+          router.push("/parent");
+          return;
+        }
+        const adminSession = await loginStaff("admin", cleanUser, password);
+        if (adminSession) {
+          onClose();
+          router.push("/admin");
+          return;
+        }
+        const driverSession = await loginStaff("driver", cleanUser, password);
+        if (driverSession) {
+          onClose();
+          router.push("/driver");
+          return;
+        }
+        setErrorMsg(
+          "بيانات الدخول غير صحيحة. تأكد من رقم الجوال وكلمة المرور المرسلة في الواتساب."
+        );
         return;
       }
 
       if (activeTab === "admin") {
-        const staff = loginStaff("admin", cleanUser, password);
-        if (!staff) {
-          setErrorMsg("اسم المستخدم أو كلمة المرور الخاصة بالإدارة غير صحيحة.");
+        const adminSession = await loginStaff("admin", cleanUser, password);
+        if (adminSession) {
+          onClose();
+          router.push("/admin");
           return;
         }
-        onClose();
-        if (redirectOnSuccess) router.push("/admin");
+        const parentSub = authenticateParent(cleanUser, password);
+        if (parentSub) {
+          onClose();
+          router.push("/parent");
+          return;
+        }
+        setErrorMsg("اسم المستخدم أو كلمة المرور غير صحيحة.");
         return;
       }
 
       if (activeTab === "driver") {
-        const drv = loginStaff("driver", cleanUser, password);
-        if (!drv) {
-          setErrorMsg("بيانات دخول السائق غير صحيحة.");
+        const driverSession = await loginStaff("driver", cleanUser, password);
+        if (driverSession) {
+          onClose();
+          router.push("/driver");
           return;
         }
-        onClose();
-        if (redirectOnSuccess) router.push("/driver");
-        return;
+        const parentSub = authenticateParent(cleanUser, password);
+        if (parentSub) {
+          onClose();
+          router.push("/parent");
+          return;
+        }
+        setErrorMsg("بيانات دخول السائق غير صحيحة.");
       }
-    }
-
-    if (activeTab === "parent") {
-      const parentSub = authenticateParent(cleanUser, password);
-      if (parentSub) {
-        onClose();
-        router.push("/parent");
-        return;
-      }
-      const adminSession = loginStaff("admin", cleanUser, password);
-      if (adminSession) {
-        onClose();
-        router.push("/admin");
-        return;
-      }
-      const driverSession = loginStaff("driver", cleanUser, password);
-      if (driverSession) {
-        onClose();
-        router.push("/driver");
-        return;
-      }
-      setErrorMsg(
-        "بيانات الدخول غير صحيحة. تأكد من رقم الجوال وكلمة المرور المرسلة في الواتساب."
-      );
-      return;
-    }
-
-    if (activeTab === "admin") {
-      const adminSession = loginStaff("admin", cleanUser, password);
-      if (adminSession) {
-        onClose();
-        router.push("/admin");
-        return;
-      }
-      const parentSub = authenticateParent(cleanUser, password);
-      if (parentSub) {
-        onClose();
-        router.push("/parent");
-        return;
-      }
-      setErrorMsg("اسم المستخدم أو كلمة المرور غير صحيحة.");
-      return;
-    }
-
-    if (activeTab === "driver") {
-      const driverSession = loginStaff("driver", cleanUser, password);
-      if (driverSession) {
-        onClose();
-        router.push("/driver");
-        return;
-      }
-      const parentSub = authenticateParent(cleanUser, password);
-      if (parentSub) {
-        onClose();
-        router.push("/parent");
-        return;
-      }
-      setErrorMsg("بيانات دخول السائق غير صحيحة.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -378,9 +389,14 @@ export function PortalLoginModal({
 
                 <button
                   type="submit"
-                  className="flex w-full items-center justify-center gap-2 rounded-full bg-[#1B5DA6] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#111827]"
+                  disabled={isSubmitting}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-[#1B5DA6] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#111827] disabled:opacity-60"
                 >
-                  <span>دخول إلى {currentConfig.label}</span>
+                  <span>
+                    {isSubmitting
+                      ? "جاري التحقق..."
+                      : `دخول إلى ${currentConfig.label}`}
+                  </span>
                   <ArrowLeft className="h-4 w-4" />
                 </button>
               </form>
