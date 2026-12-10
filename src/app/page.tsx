@@ -41,6 +41,10 @@ export default function HomePage() {
   );
 
   useEffect(() => {
+    setActiveSlideIndex(0);
+  }, [slides.length]);
+
+  useEffect(() => {
     if (activeSlideIndex >= slides.length) setActiveSlideIndex(0);
   }, [slides.length, activeSlideIndex]);
 
