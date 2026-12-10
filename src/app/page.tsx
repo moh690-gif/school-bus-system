@@ -46,31 +46,17 @@ export default function HomePage() {
   }, [resolvedContent.heroSlides]);
 
   const photoCards = useMemo(() => {
-    const incoming = Array.isArray(resolvedContent.photoCards)
-      ? resolvedContent.photoCards
-      : [];
-    const merged = [...incoming];
-    for (const fallbackCard of INITIAL_SITE_CONTENT.photoCards) {
-      if (merged.length >= 4) break;
-      if (!merged.some((item) => item.id === fallbackCard.id)) {
-        merged.push(fallbackCard);
-      }
-    }
-    return merged.slice(0, 4);
+    const incoming = resolvedContent.photoCards;
+    return Array.isArray(incoming) && incoming.length > 0
+      ? incoming
+      : INITIAL_SITE_CONTENT.photoCards;
   }, [resolvedContent.photoCards]);
 
   const servicePillars = useMemo(() => {
-    const incoming = Array.isArray(resolvedContent.servicePillars)
-      ? resolvedContent.servicePillars
-      : [];
-    const merged = [...incoming];
-    for (const fallbackPillar of INITIAL_SITE_CONTENT.servicePillars) {
-      if (merged.length >= 4) break;
-      if (!merged.some((item) => item.id === fallbackPillar.id)) {
-        merged.push(fallbackPillar);
-      }
-    }
-    return merged.slice(0, 4);
+    const incoming = resolvedContent.servicePillars;
+    return Array.isArray(incoming) && incoming.length > 0
+      ? incoming
+      : INITIAL_SITE_CONTENT.servicePillars;
   }, [resolvedContent.servicePillars]);
 
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
