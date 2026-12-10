@@ -113,6 +113,7 @@ export interface StaffCredentials {
   generalManager: { username: string; password: string };
   accountant: { username: string; password: string };
   driver: { username: string; password: string };
+  passwordUpdatedAt?: number;
 }
 
 interface CoreConfigState {
@@ -340,6 +341,7 @@ const DEFAULT_STAFF_CREDENTIALS: StaffCredentials = {
   generalManager: { username: "admin", password: "1234" },
   accountant: { username: "acc", password: "1234" },
   driver: { username: "driver", password: "1234" },
+  passwordUpdatedAt: 0,
 };
 
 const getDefaultCoreState = (): CoreConfigState => ({
@@ -430,6 +432,19 @@ function normalizeCoreState(
         : INITIAL_PAYMENT_METHODS,
   };
 
+  const mergedCreds: StaffCredentials = {
+    generalManager:
+      parsed.staffCredentials?.generalManager ??
+      DEFAULT_STAFF_CREDENTIALS.generalManager,
+    accountant:
+      parsed.staffCredentials?.accountant ?? DEFAULT_STAFF_CREDENTIALS.accountant,
+    driver: parsed.staffCredentials?.driver ?? DEFAULT_STAFF_CREDENTIALS.driver,
+    passwordUpdatedAt:
+      typeof parsed.staffCredentials?.passwordUpdatedAt === "number"
+        ? parsed.staffCredentials.passwordUpdatedAt
+        : 0,
+  };
+
   return {
     revision: typeof parsed.revision === "number" ? parsed.revision : 1,
     packages: Array.isArray(parsed.packages) ? parsed.packages : INITIAL_PACKAGES,
@@ -446,7 +461,7 @@ function normalizeCoreState(
     parentNotifications: parsed.parentNotifications ?? [],
     siteContent,
     settings: mergedSettings,
-    staffCredentials: parsed.staffCredentials ?? DEFAULT_STAFF_CREDENTIALS,
+    staffCredentials: mergedCreds,
   };
 }
 
@@ -519,6 +534,29 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
   const migratedLegacySubsRef = useRef(false);
   const auto27thProcessedRef = useRef(false);
 
+  const enforceSessionFreshness = useCallback(
+    (updatedAt?: number) => {
+      if (!updatedAt || updatedAt <= 0) return;
+
+      setAdminAuth((prev) => {
+        if (prev && prev.issuedAt < updatedAt) {
+          writeSessionAuth(ADMIN_AUTH_KEY, null);
+          return null;
+        }
+        return prev;
+      });
+
+      setDriverAuth((prev) => {
+        if (prev && prev.issuedAt < updatedAt) {
+          writeSessionAuth(DRIVER_AUTH_KEY, null);
+          return null;
+        }
+        return prev;
+      });
+    },
+    []
+  );
+
   useEffect(() => {
     try {
       window.localStorage.removeItem("cds_parent_auth");
@@ -567,6 +605,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           const normalized = normalizeCoreState(rawData);
           coreRef.current = normalized;
           setCoreState(normalized);
+          enforceSessionFreshness(normalized.staffCredentials.passwordUpdatedAt);
 
           if (
             Array.isArray(rawData.subscriptions) &&
@@ -627,7 +666,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       unsubCore();
       unsubSubs();
     };
-  }, []);
+  }, [enforceSessionFreshness]);
 
   useEffect(() => {
     if (!isHydrated || auto27thProcessedRef.current) return;
@@ -2094,7 +2133,6 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       const cleanPass = password.trim();
       const creds = coreRef.current.staffCredentials;
 
-      // مزامنة تسجيل الدخول مع السيرفر
       fetch("/api/auth/staff-login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2249,6 +2287,8 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
     ) => {
       const cleanUser = sanitizeText(username, 60);
       const cleanPass = sanitizeText(password, 60);
+      const updatedAt = Date.now();
+
       commitCoreUpdate((prev) => ({
         ...prev,
         staffCredentials: {
@@ -2257,10 +2297,13 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
             username: cleanUser || prev.staffCredentials[target].username,
             password: cleanPass || prev.staffCredentials[target].password,
           },
+          passwordUpdatedAt: updatedAt,
         },
       }));
+
+      enforceSessionFreshness(updatedAt);
     },
-    [commitCoreUpdate]
+    [commitCoreUpdate, enforceSessionFreshness]
   );
 
   const updateParentCredentials = useCallback(
