@@ -165,8 +165,8 @@ export function PortalLoginModal({
     try {
       if (lockedPortal) {
         if (activeTab === "parent") {
-          const sub = authenticateParent(cleanUser, password);
-          if (!sub) {
+          const parentSub = authenticateParent(cleanUser, password);
+          if (!parentSub) {
             setErrorMsg(
               "بيانات ولي الأمر غير صحيحة أو أن الاشتراك لم يُعتمد بعد."
             );
@@ -209,18 +209,21 @@ export function PortalLoginModal({
           router.push("/parent");
           return;
         }
+
         const adminSession = await loginStaff("admin", cleanUser, password);
         if (adminSession) {
           onClose();
           router.push("/admin");
           return;
         }
+
         const driverSession = await loginStaff("driver", cleanUser, password);
         if (driverSession) {
           onClose();
           router.push("/driver");
           return;
         }
+
         setErrorMsg(
           "بيانات الدخول غير صحيحة. تأكد من رقم الجوال وكلمة المرور المرسلة في الواتساب."
         );
@@ -234,12 +237,14 @@ export function PortalLoginModal({
           router.push("/admin");
           return;
         }
+
         const parentSub = authenticateParent(cleanUser, password);
         if (parentSub) {
           onClose();
           router.push("/parent");
           return;
         }
+
         setErrorMsg("اسم المستخدم أو كلمة المرور غير صحيحة.");
         return;
       }
@@ -251,12 +256,14 @@ export function PortalLoginModal({
           router.push("/driver");
           return;
         }
+
         const parentSub = authenticateParent(cleanUser, password);
         if (parentSub) {
           onClose();
           router.push("/parent");
           return;
         }
+
         setErrorMsg("بيانات دخول السائق غير صحيحة.");
       }
     } finally {
