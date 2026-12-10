@@ -393,23 +393,49 @@ function normalizeCoreState(
 ): CoreConfigState {
   if (!parsed || typeof parsed !== "object") return getDefaultCoreState();
 
+  const rawSite = parsed.siteContent;
+
   const siteContent: SiteContentConfig = {
     ...INITIAL_SITE_CONTENT,
+    ...(rawSite ?? {}),
     ctaBackgroundImage: migrateLegacyImagePath(
-      INITIAL_SITE_CONTENT.ctaBackgroundImage
+      rawSite?.ctaBackgroundImage ?? INITIAL_SITE_CONTENT.ctaBackgroundImage
     ),
-    heroSlides: INITIAL_SITE_CONTENT.heroSlides.map((s) => ({
+    heroSlides: (
+      Array.isArray(rawSite?.heroSlides) && rawSite.heroSlides.length > 0
+        ? rawSite.heroSlides
+        : INITIAL_SITE_CONTENT.heroSlides
+    ).map((s) => ({
       ...s,
       image: migrateLegacyImagePath(s.image),
     })),
-    photoCards: INITIAL_SITE_CONTENT.photoCards.map((c) => ({
+    photoCards: (
+      Array.isArray(rawSite?.photoCards) && rawSite.photoCards.length > 0
+        ? rawSite.photoCards
+        : INITIAL_SITE_CONTENT.photoCards
+    ).map((c) => ({
       ...c,
       image: migrateLegacyImagePath(c.image),
     })),
-    servicePillars: INITIAL_SITE_CONTENT.servicePillars.map((p) => ({
+    servicePillars: (
+      Array.isArray(rawSite?.servicePillars) &&
+      rawSite.servicePillars.length > 0
+        ? rawSite.servicePillars
+        : INITIAL_SITE_CONTENT.servicePillars
+    ).map((p) => ({
       ...p,
       image: migrateLegacyImagePath(p.image),
     })),
+    navLinks:
+      Array.isArray(rawSite?.navLinks) && rawSite.navLinks.length > 0
+        ? rawSite.navLinks
+        : INITIAL_SITE_CONTENT.navLinks,
+    safetyGuidelines: Array.isArray(rawSite?.safetyGuidelines)
+      ? rawSite.safetyGuidelines
+      : INITIAL_SITE_CONTENT.safetyGuidelines,
+    faqItems: Array.isArray(rawSite?.faqItems)
+      ? rawSite.faqItems
+      : INITIAL_SITE_CONTENT.faqItems,
   };
 
   const mergedSettings: InstitutionalSettings = {
