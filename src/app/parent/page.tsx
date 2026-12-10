@@ -30,6 +30,7 @@ import {
   formatRiyadhTime,
   getNext27thRiyadhISO,
   getRiyadhDateISO,
+  getRiyadhFutureDateISO,
 } from "@/lib/dateTime";
 import {
   isValidSaudiPhone,
@@ -57,6 +58,8 @@ type ParentTab =
   | "location_change"
   | "notifications";
 
+type AbsenceTargetDay = "today" | "tomorrow";
+
 function toIntlPhone(raw?: string): string {
   if (!raw) return "";
   const digits = raw.replace(/\D/g, "");
@@ -65,6 +68,19 @@ function toIntlPhone(raw?: string): string {
     return `966${digits.slice(1)}`;
   }
   return digits;
+}
+
+function isEveningInRiyadh(): boolean {
+  try {
+    const hourStr = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Riyadh",
+      hour: "2-digit",
+      hour12: false,
+    }).format(new Date());
+    return Number(hourStr) >= 18;
+  } catch {
+    return new Date().getHours() >= 18;
+  }
 }
 
 function ParentPortalInner() {
@@ -91,6 +107,10 @@ function ParentPortalInner() {
 
   const [quickLoginOpen, setQuickLoginOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<ParentTab>("children_absence");
+  const [absenceTargetDay, setAbsenceTargetDay] = useState<AbsenceTargetDay>(
+    () => (isEveningInRiyadh() ? "tomorrow" : "today")
+  );
+  const [absenceFeedback, setAbsenceFeedback] = useState("");
 
   // Parent Account & Security Edit State
   const [editingPhones, setEditingPhones] = useState(false);
@@ -232,6 +252,10 @@ function ParentPortalInner() {
     activeSubscription.totalAmount - activeSubscription.paidAmount
   );
   const next27thDate = getNext27thRiyadhISO();
+  const todayISO = getRiyadhDateISO();
+  const tomorrowISO = getRiyadhFutureDateISO(1);
+  const targetAbsenceDate =
+    absenceTargetDay === "tomorrow" ? tomorrowISO : todayISO;
   const chosenBank =
     activeBanks.find((b) => b.id === selectedBankId) ?? activeBanks[0];
 
@@ -548,6 +572,51 @@ function ParentPortalInner() {
       {/* Tab 1: Children, Bus & Absence */}
       {activeTab === "children_absence" && (
         <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <p className="text-xs font-bold text-[#0A192F]">
+                يوم الغياب المعتمد للبلاغ (التاريخ المحدد:{" "}
+                <span className="text-[#1B5DA6] tabular-nums">
+                  {targetAbsenceDate}
+                </span>
+                )
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                يتم اختيار «غداً» تلقائياً في الفترة المسائية لتجنب أي خطأ إذا أُرسل البلاغ متأخراً قبل منتصف الليل.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAbsenceTargetDay("today")}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                  absenceTargetDay === "today"
+                    ? "bg-[#1B5DA6] text-white"
+                    : "border border-slate-200 bg-[#F8FAFC] text-slate-700 hover:border-[#1B5DA6]"
+                }`}
+              >
+                اليوم ({todayISO})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAbsenceTargetDay("tomorrow")}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                  absenceTargetDay === "tomorrow"
+                    ? "bg-[#E85D2A] text-white"
+                    : "border border-slate-200 bg-[#F8FAFC] text-slate-700 hover:border-[#E85D2A]"
+                }`}
+              >
+                غداً ({tomorrowISO})
+              </button>
+            </div>
+          </div>
+
+          {absenceFeedback && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800">
+              {absenceFeedback}
+            </div>
+          )}
+
           {activeSubscription.students.map((stu) => {
             const assignedBus = buses.find((b) => b.id === stu.busId);
             const driverIntlPhone = toIntlPhone(assignedBus?.driverPhone);
@@ -573,6 +642,11 @@ function ParentPortalInner() {
                           ? "غائب مساءً"
                           : "غائب يوم كامل"}
                       </strong>
+                      {stu.absenceDate && stu.dailyAbsence !== "none" ? (
+                        <span className="mr-2 text-slate-500 tabular-nums">
+                          (لتاريخ {stu.absenceDate})
+                        </span>
+                      ) : null}
                       {stu.driverUpdatedAt ? (
                         <span className="mr-2 text-slate-500 tabular-nums">
                           • آخر تحديث للحافلة: {stu.driverUpdatedAt}
@@ -611,7 +685,7 @@ function ParentPortalInner() {
 
                 <div>
                   <p className="text-xs font-bold text-slate-700 mb-2.5">
-                    إبلاغ الغياب اليومي (يصل للسائق فوراً):
+                    إبلاغ الغياب ليوم ({targetAbsenceDate}) — يصل للسائق فوراً:
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {(
@@ -627,13 +701,21 @@ function ParentPortalInner() {
                         <button
                           key={opt.id}
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
                             reportStudentAbsence(
                               activeSubscription.id,
                               stu.id,
                               opt.id
-                            )
-                          }
+                            );
+                            const chosenDate =
+                              opt.id === "none" ? todayISO : targetAbsenceDate;
+                            setAbsenceFeedback(
+                              opt.id === "none"
+                                ? `تم تحديث حالة (${stu.fullName}) إلى منتظم.`
+                                : `تم تسجيل (${opt.label}) للطالب (${stu.fullName}) بتاريخ ${chosenDate}.`
+                            );
+                            setTimeout(() => setAbsenceFeedback(""), 4000);
+                          }}
                           className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
                             active
                               ? opt.id === "none"
