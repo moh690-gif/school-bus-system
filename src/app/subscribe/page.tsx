@@ -491,7 +491,7 @@ function SubscribeContent() {
                     type="text"
                     value={parentName}
                     onChange={(e) => setParentName(e.target.value)}
-                    placeholder="مثال: خالد بن عبدالعزيز المطيري"
+                    placeholder="مثال: خالد بن عبدالعزيز اليامي"
                     className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#1B5DA6] focus:outline-none"
                   />
                 </div>
@@ -630,7 +630,7 @@ function SubscribeContent() {
                               )
                             );
                           }}
-                          placeholder="الاسم الأول والأب والجد والعائلة"
+                          placeholder="مثال: فيصل خالد عبدالعزيز اليامي"
                           className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
                         />
                       </div>
@@ -927,14 +927,21 @@ function SubscribeContent() {
                   })}
                 </div>
 
-                {/* Bank Accounts Selector + Electronic Payment Details & Receipt Upload */}
+                {/* All Active Bank Accounts + Electronic Payment Details & Receipt Upload */}
                 {isElectronicMethod && (
                   <div className="space-y-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-                    {paymentMethod === "bank_transfer" ? (
+                    {activeBanks.length > 0 && (
                       <div className="space-y-3 border-b border-slate-200 pb-4">
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#0A192F]">
-                          <Building2 className="h-4 w-4 text-[#1B5DA6]" />
-                          <span>اختر البنك المناسب وانسخ الآيبان للتحويل:</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-bold text-[#0A192F]">
+                            <Building2 className="h-4 w-4 text-[#1B5DA6]" />
+                            <span>
+                              جميع الحسابات البنكية المعتمدة للمدرسة ({activeBanks.length}):
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            اختر البنك وانسخ الآيبان
+                          </span>
                         </div>
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -947,7 +954,7 @@ function SubscribeContent() {
                                 className={`cursor-pointer rounded-xl border p-3.5 transition-colors space-y-2 ${
                                   isSelected
                                     ? "border-[#1B5DA6] bg-white shadow-xs"
-                                    : "border-slate-200 bg-white/70 hover:border-slate-300"
+                                    : "border-slate-200 bg-white/80 hover:border-slate-300"
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-2">
@@ -1001,7 +1008,9 @@ function SubscribeContent() {
                           })}
                         </div>
                       </div>
-                    ) : (
+                    )}
+
+                    {paymentMethod !== "bank_transfer" &&
                       selectedMethodConfig?.details && (
                         <div className="flex items-start gap-2.5 rounded-xl border border-[#1B5DA6]/30 bg-white p-3.5">
                           <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-[#1B5DA6]" />
@@ -1014,8 +1023,7 @@ function SubscribeContent() {
                             </p>
                           </div>
                         </div>
-                      )
-                    )}
+                      )}
 
                     <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2">
                       <div>
@@ -1222,7 +1230,7 @@ function SubscribeContent() {
               <div className="flex items-center justify-between py-2.5">
                 <span className="text-slate-500">خصم الأشقاء</span>
                 <span className="font-semibold text-[#1B5DA6] tabular-nums">
-                  - {pricing.siblingDiscountAmount.toLocaleString("en-US")} ر.س
+- {pricing.siblingDiscountAmount.toLocaleString("en-US")} ر.س
                 </span>
               </div>
               {pricing.appliedPromoCode && (
@@ -1231,7 +1239,7 @@ function SubscribeContent() {
                     خصم الكوبون ({pricing.appliedPromoCode})
                   </span>
                   <span className="font-bold text-emerald-700 tabular-nums">
-                    - {pricing.promoDiscountAmount.toLocaleString("en-US")} ر.س
+- {pricing.promoDiscountAmount.toLocaleString("en-US")} ر.س
                   </span>
                 </div>
               )}
