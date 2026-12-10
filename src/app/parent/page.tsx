@@ -15,6 +15,7 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  PhoneCall,
   Receipt,
   ShieldCheck,
   Upload,
@@ -56,6 +57,16 @@ type ParentTab =
   | "location_change"
   | "notifications";
 
+function toIntlPhone(raw?: string): string {
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("05") && digits.length === 10) {
+    return `966${digits.slice(1)}`;
+  }
+  return digits;
+}
+
 function ParentPortalInner() {
   const {
     isHydrated,
@@ -66,6 +77,7 @@ function ParentPortalInner() {
     buses,
     bankAccounts,
     settings,
+    locationRequests,
     installmentRequests,
     parentNotifications,
     markNotificationRead,
@@ -208,6 +220,9 @@ function ParentPortalInner() {
   const myNotifications = parentNotifications.filter(
     (n) => n.subscriptionId === activeSubscription.id
   );
+  const myLocationRequests = (locationRequests ?? []).filter(
+    (r) => r.subscriptionId === activeSubscription.id
+  );
   const myInstallmentRequests = (installmentRequests ?? []).filter(
     (r) => r.subscriptionId === activeSubscription.id
   );
@@ -219,6 +234,11 @@ function ParentPortalInner() {
   const next27thDate = getNext27thRiyadhISO();
   const chosenBank =
     activeBanks.find((b) => b.id === selectedBankId) ?? activeBanks[0];
+
+  const adminWhatsappRaw =
+    settings.whatsappNumber || settings.supportPhone || "";
+  const adminWhatsappIntl = toIntlPhone(adminWhatsappRaw);
+  const adminCallRaw = settings.supportPhone || settings.whatsappNumber || "";
 
   const handleCopyText = async (idKey: string, text: string) => {
     try {
@@ -292,9 +312,9 @@ function ParentPortalInner() {
     });
     setLocationReason("");
     setLocationFeedback(
-      "تم إرسال طلب تحديث الموقع وصورة الباب إلى الإدارة للمراجعة والاعتماد."
+      `تم إرسال طلب تبديل الحي من (${activeSubscription.neighborhood}) إلى (${newNeighborhood}) إلى الإدارة للمراجعة.`
     );
-    setTimeout(() => setLocationFeedback(""), 4000);
+    setTimeout(() => setLocationFeedback(""), 4500);
   };
 
   const handleInstallmentSubmit = (e: React.FormEvent) => {
@@ -348,7 +368,7 @@ function ParentPortalInner() {
             مرحباً أ. {activeSubscription.parentName}
           </h1>
           <p className="mt-1 text-xs text-slate-600 tabular-nums">
-            {pkg?.name} • {activeSubscription.neighborhood} • جوال:{" "}
+            {pkg?.name} • الحي الحالي: <strong>{activeSubscription.neighborhood}</strong> • جوال:{" "}
             {activeSubscription.primaryPhone}
             {activeSubscription.emergencyPhone
               ? ` • طوارئ: ${activeSubscription.emergencyPhone}`
@@ -357,6 +377,30 @@ function ParentPortalInner() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {adminWhatsappIntl && (
+            <a
+              href={`https://wa.me/${adminWhatsappIntl}?text=${encodeURIComponent(
+                `السلام عليكم، معكم ولي الأمر ${activeSubscription.parentName} (رقم الاشتراك: ${activeSubscription.referenceCode})`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>تواصل مع الإدارة (واتساب)</span>
+            </a>
+          )}
+
+          {adminCallRaw && (
+            <a
+              href={`tel:${adminCallRaw}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-[#111827] hover:border-[#1B5DA6]"
+            >
+              <PhoneCall className="h-3.5 w-3.5 text-[#1B5DA6]" />
+              <span>اتصال بالإدارة</span>
+            </a>
+          )}
+
           <button
             type="button"
             onClick={() => setEditingPhones((prev) => !prev)}
@@ -468,7 +512,7 @@ function ParentPortalInner() {
             },
             {
               id: "location_change",
-              label: "تحديث موقع المنزل",
+              label: `تبديل الحي والموقع (${myLocationRequests.length})`,
               icon: MapPin,
             },
             {
@@ -507,11 +551,7 @@ function ParentPortalInner() {
         <div className="space-y-4">
           {activeSubscription.students.map((stu) => {
             const assignedBus = buses.find((b) => b.id === stu.busId);
-            const driverIntlPhone = assignedBus?.driverPhone
-              ? assignedBus.driverPhone.replace(/\D/g, "").startsWith("05")
-                ? `966${assignedBus.driverPhone.replace(/\D/g, "").slice(1)}`
-                : assignedBus.driverPhone.replace(/\D/g, "")
-              : "";
+            const driverIntlPhone = toIntlPhone(assignedBus?.driverPhone);
 
             return (
               <div
@@ -658,7 +698,6 @@ function ParentPortalInner() {
                 </p>
               </div>
 
-              {/* All Active Bank Accounts Selector */}
               {activeBanks.length > 0 ? (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {activeBanks.map((bank) => {
@@ -803,7 +842,6 @@ function ParentPortalInner() {
             </form>
           )}
 
-          {/* Installment Requests Status & Payment History */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-3">
               <h3 className="text-sm font-bold text-[#0A192F] border-b border-slate-200 pb-2.5">
@@ -876,97 +914,146 @@ function ParentPortalInner() {
         </div>
       )}
 
-      {/* Tab 3: Location Change Request */}
+      {/* Tab 3: Location / Neighborhood Change Request + History */}
       {activeTab === "location_change" && (
-        <form
-          onSubmit={handleLocationSubmit}
-          className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xs"
-        >
-          <div className="border-b border-slate-200 pb-3">
-            <h2 className="text-base font-bold text-[#0A192F]">
-              طلب تحديث موقع المنزل وصورة الباب
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
-                الحي الجديد
-              </label>
-              <select
-                value={newNeighborhood}
-                onChange={(e) => setNewNeighborhood(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
-              >
-                {NAJRAN_NEIGHBORHOODS.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
-                سبب التغيير
-              </label>
-              <input
-                type="text"
-                required
-                value={locationReason}
-                onChange={(e) => setLocationReason(e.target.value)}
-                placeholder="مثال: الانتقال إلى منزل جديد"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <LeafletMapPicker
-            lat={newLat}
-            lng={newLng}
-            onChange={(la, ln) => {
-              setNewLat(la);
-              setNewLng(ln);
-            }}
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0A192F]">
-              <Upload className="h-3.5 w-3.5 text-[#1B5DA6]" />
-              <span>
-                {doorUploading
-                  ? "جاري ضغط الصورة..."
-                  : newDoorInfo || "تحديث صورة باب المنزل"}
-              </span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleDoorUpload(f);
-                }}
-              />
-            </label>
-            <img
-              src={newDoorImageUrl}
-              alt="معاينة باب المنزل الجديد"
-              className="h-20 w-28 rounded-xl border border-slate-200 object-cover"
-            />
-          </div>
-
-          {locationFeedback && (
-            <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700">
-              {locationFeedback}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            className="rounded-full bg-[#E85D2A] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#D14B1A]"
+        <div className="space-y-6">
+          <form
+            onSubmit={handleLocationSubmit}
+            className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xs"
           >
-            إرسال طلب تحديث الموقع
-          </button>
-        </form>
+            <div className="border-b border-slate-200 pb-3">
+              <h2 className="text-base font-bold text-[#0A192F]">
+                طلب تبديل الحي وتحديث موقع المنزل وصورة الباب
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                الحي المسجل حالياً: <strong>{activeSubscription.neighborhood}</strong>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold text-slate-700">
+                  الحي الجديد المطلوب
+                </label>
+                <select
+                  value={newNeighborhood}
+                  onChange={(e) => setNewNeighborhood(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
+                >
+                  {NAJRAN_NEIGHBORHOODS.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700">
+                  سبب تبديل الحي / الموقع
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={locationReason}
+                  onChange={(e) => setLocationReason(e.target.value)}
+                  placeholder="مثال: الانتقال إلى حي جديد"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <LeafletMapPicker
+              lat={newLat}
+              lng={newLng}
+              onChange={(la, ln) => {
+                setNewLat(la);
+                setNewLng(ln);
+              }}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0A192F]">
+                <Upload className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                <span>
+                  {doorUploading
+                    ? "جاري ضغط الصورة..."
+                    : newDoorInfo || "تحديث صورة باب المنزل"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleDoorUpload(f);
+                  }}
+                />
+              </label>
+              <img
+                src={newDoorImageUrl}
+                alt="معاينة باب المنزل الجديد"
+                className="h-20 w-28 rounded-xl border border-slate-200 object-cover"
+              />
+            </div>
+
+            {locationFeedback && (
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700">
+                {locationFeedback}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="rounded-full bg-[#E85D2A] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#D14B1A]"
+            >
+              إرسال طلب تبديل الحي
+            </button>
+          </form>
+
+          {/* Location Change Requests Status Tracking */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-3">
+            <h3 className="text-sm font-bold text-[#0A192F] border-b border-slate-200 pb-2.5">
+              سجل طلبات تبديل الحي ومتابعة الحالة ({myLocationRequests.length})
+            </h3>
+            {myLocationRequests.length === 0 ? (
+              <p className="py-4 text-xs text-slate-500">
+                لا توجد طلبات تبديل حي مسجلة حتى الآن.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {myLocationRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="py-3.5 flex flex-col justify-between gap-2 sm:flex-row sm:items-center text-xs"
+                  >
+                    <div className="space-y-1">
+                      <p className="font-bold text-[#0A192F]">
+                        من حي: <span className="text-slate-600">{req.oldNeighborhood}</span>{" "}
+                        ← إلى حي: <span className="text-[#1B5DA6]">{req.newNeighborhood}</span>
+                      </p>
+                      <p className="text-slate-600">السبب: {req.reason}</p>
+                    </div>
+                    <span
+                      className={`inline-flex w-fit rounded-full px-3 py-1 text-[11px] font-bold ${
+                        req.status === "approved"
+                          ? "bg-emerald-50 text-emerald-700"
+                          : req.status === "rejected"
+                          ? "bg-red-50 text-red-700"
+                          : "bg-amber-50 text-amber-700"
+                      }`}
+                    >
+                      {req.status === "approved"
+                        ? "تم الاعتماد وتحديث الحي"
+                        : req.status === "rejected"
+                        ? "مرفوض"
+                        : "قيد المراجعة"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Tab 4: Notifications */}
