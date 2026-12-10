@@ -164,11 +164,17 @@ const ACCOUNTANT_SUBTABS: Array<{ id: FinanceSubTab; label: string }> = [
 
 const PAGE_SIZE = 8;
 
+function toSaudiWhatsAppIntl(phone?: string): string {
+  const cleanPhone = (phone || "").replace(/\D/g, "");
+  if (!cleanPhone) return "";
+  if (cleanPhone.startsWith("05") && cleanPhone.length === 10) {
+    return `966${cleanPhone.slice(1)}`;
+  }
+  return cleanPhone;
+}
+
 function buildMissingFieldsWhatsAppUrl(sub: Subscription): string {
-  const cleanPhone = sub.primaryPhone.replace(/\D/g, "");
-  const intlPhone = cleanPhone.startsWith("05")
-    ? `966${cleanPhone.slice(1)}`
-    : cleanPhone;
+  const intlPhone = toSaudiWhatsAppIntl(sub.primaryPhone);
   const missingList =
     sub.missingFields && sub.missingFields.length > 0
       ? sub.missingFields.map((m) => `• ${m}`).join("\n")
@@ -183,6 +189,30 @@ ${missingList}
 
 شاكرين تعاونكم وحرصكم على سلامة أبنائكم.`;
 
+  return `https://wa.me/${intlPhone}?text=${encodeURIComponent(text)}`;
+}
+
+function buildTransferReviewWhatsAppUrl(params: {
+  phone?: string;
+  parentName: string;
+  referenceCode: string;
+  amount: number;
+  approved: boolean;
+}): string {
+  const intlPhone = toSaudiWhatsAppIntl(params.phone);
+  const formattedAmt = params.amount.toLocaleString("en-US");
+  const text = params.approved
+    ? `السلام عليكم أ. ${params.parentName}\nتم قبول ومطابقة حوالة قسط النقل المدرسي (المرجع: ${params.referenceCode}) بمبلغ ${formattedAmt} ر.س وتحديث رصيدكم المالي بنجاح.`
+    : `السلام عليكم أ. ${params.parentName}\nنعتذر، لم يتم اعتماد إيصال الحوالة (المرجع: ${params.referenceCode}) بمبلغ ${formattedAmt} ر.س، يرجى مراجعة القسم المالي أو إعادة رفع إيصال واضح.`;
+  return `https://wa.me/${intlPhone}?text=${encodeURIComponent(text)}`;
+}
+
+function buildDay27ReminderWhatsAppUrl(sub: Subscription): string {
+  const intlPhone = toSaudiWhatsAppIntl(sub.primaryPhone);
+  const remaining = Math.max(0, sub.totalAmount - sub.paidAmount);
+  const text = `السلام عليكم أ. ${sub.parentName}، نذكركم بأن اليوم 27 من الشهر هو موعد سداد قسط النقل المدرسي المتبقي وقدره ${remaining.toLocaleString(
+    "en-US"
+  )} ر.س (رقم الاشتراك: ${sub.referenceCode})، نأمل المبادرة بالسداد أو رفع الإيصال عبر بوابة ولي الأمر.`;
   return `https://wa.me/${intlPhone}?text=${encodeURIComponent(text)}`;
 }
 
@@ -228,6 +258,7 @@ function AdminDashboardInner() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [credModalOpen, setCredModalOpen] = useState(false);
+  const [passwordLookupQuery, setPasswordLookupQuery] = useState("");
   const [gmUserDraft, setGmUserDraft] = useState(
     staffCredentials.generalManager.username
   );
@@ -436,8 +467,11 @@ function AdminDashboardInner() {
       0
     );
 
-    const overdueOrRemainingSubs = approvedSubs.filter(
-      (s) => Math.max(0, s.totalAmount - s.paidAmount) > 0
+    const overdueOrRemainingSubs = nonRejectedSubs.filter(
+      (s) =>
+        Math.max(0, s.totalAmount - s.paidAmount) > 0 ||
+        s.paymentMethod === "deferred_end_month" ||
+        Boolean(s.deferredDate)
     );
 
     const pendingLocations = locationRequests.filter(
@@ -465,6 +499,7 @@ function AdminDashboardInner() {
       filteredApproved: approvedSubs.filter(matchesSub),
       filteredRejected: rejectedSubs.filter(matchesSub),
       filteredNonRejected: nonRejectedSubs.filter(matchesSub),
+      filteredOverdue: overdueOrRemainingSubs.filter(matchesSub),
       totalApprovedStudents,
       activeBusesCount,
       totalExpected,
@@ -475,6 +510,21 @@ function AdminDashboardInner() {
       pendingBankTransfersCount,
     };
   }, [subscriptions, buses, locationRequests, installmentRequests, q]);
+
+  const passwordLookupMatches = useMemo(() => {
+    const pq = passwordLookupQuery.trim();
+    if (!pq) return [];
+    return subscriptions
+      .filter((s) =>
+        matchesSearchTokens(pq, [
+          s.parentName,
+          s.primaryPhone,
+          s.referenceCode,
+          s.username,
+        ])
+      )
+      .slice(0, 5);
+  }, [subscriptions, passwordLookupQuery]);
 
   const todayISO = useMemo(() => getRiyadhDateISO(), []);
   const next27thISO = useMemo(() => getNext27thRiyadhISO(), []);
@@ -888,7 +938,7 @@ function AdminDashboardInner() {
             <CalendarClock className="h-4 w-4 shrink-0 text-[#E85D2A]" />
             <span>
               اليوم هو 27 من الشهر (موعد سداد الأقساط) — يوجد (
-              {metrics.overdueOrRemainingSubs.length}) مشترك عليهم رصيد متبقٍ وتم إرسال التذكير لهم.
+              {metrics.overdueOrRemainingSubs.length}) مشترك عليهم رصيد متبقٍ أو سداد مؤجل.
             </span>
           </div>
           <button
@@ -900,7 +950,7 @@ function AdminDashboardInner() {
             }}
             className="rounded-full bg-[#E85D2A] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#D14B1A]"
           >
-            فتح قائمة التذكير والواتساب
+            فتح كشف المتأخرين والواتساب
           </button>
         </div>
       )}
@@ -2225,7 +2275,7 @@ function AdminDashboardInner() {
                                 <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
                                 <span>عرض الإيصال</span>
                               </button>
-                              {inst.status === "pending" && (
+                              {inst.status === "pending" ? (
                                 <>
                                   <button
                                     type="button"
@@ -2243,9 +2293,29 @@ function AdminDashboardInner() {
                                     }
                                     className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
                                   >
-                                    اعتماد القسط
+                                    قبول واعتماد القسط
                                   </button>
                                 </>
+                              ) : (
+                                <a
+                                  href={buildTransferReviewWhatsAppUrl({
+                                    phone: inst.primaryPhone,
+                                    parentName: inst.parentName,
+                                    referenceCode: inst.referenceCode,
+                                    amount: inst.amount,
+                                    approved: inst.status === "approved",
+                                  })}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  <span>
+                                    {inst.status === "approved"
+                                      ? "رسالة واتساب (قبول)"
+                                      : "رسالة واتساب (رفض)"}
+                                  </span>
+                                </a>
                               )}
                             </div>
                           </div>
@@ -2337,14 +2407,41 @@ function AdminDashboardInner() {
                                 </button>
                               )}
 
-                              {!sub.receiptVerified && (
-                                <button
-                                  type="button"
-                                  onClick={() => verifyReceiptOnly(sub.id, true)}
-                                  className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                              {!sub.receiptVerified ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      verifyReceiptOnly(sub.id, false)
+                                    }
+                                    className="rounded-full border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                  >
+                                    رفض الإيصال
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => verifyReceiptOnly(sub.id, true)}
+                                    className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                                  >
+                                    قبول واعتماد ({effectiveTransferAmt} ر.س)
+                                  </button>
+                                </>
+                              ) : (
+                                <a
+                                  href={buildTransferReviewWhatsAppUrl({
+                                    phone: sub.primaryPhone,
+                                    parentName: sub.parentName,
+                                    referenceCode: sub.referenceCode,
+                                    amount: effectiveTransferAmt,
+                                    approved: true,
+                                  })}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
                                 >
-                                  مطابقة واعتماد ({effectiveTransferAmt} ر.س)
-                                </button>
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  <span>رسالة واتساب (قبول)</span>
+                                </a>
                               )}
                             </div>
                           </div>
@@ -2488,41 +2585,33 @@ function AdminDashboardInner() {
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
                     <div>
                       <h2 className="text-base font-bold text-[#0A192F]">
-                        كشف الأقساط المتبقية وتذكير يوم 27 الشهري
+                        كشف المتأخرين والمؤجل وتذكير يوم 27 الشهري
                       </h2>
                       <p className="text-xs text-slate-500 tabular-nums">
                         موعد الاستحقاق الشهري المعتمد: يوم 27 (القادم:{" "}
-                        {next27thISO})
+                        {next27thISO}) — يُفعّل التذكير لمن لم يسدد فقط
                       </p>
                     </div>
                   </div>
 
-                  {(() => {
-                    const cashSubs = metrics.filteredNonRejected.filter(
-                      (s) => s.remainingAmount > 0
-                    );
-                    if (cashSubs.length === 0) {
-                      return (
-                        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                          لا توجد اشتراكات متبقية السداد حالياً.
-                        </div>
+                  {metrics.filteredOverdue.length === 0 ? (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                      لا توجد اشتراكات متأخرة أو مؤجلة السداد حالياً.
+                    </div>
+                  ) : (
+                    metrics.filteredOverdue.map((sub) => {
+                      const remaining = Math.max(
+                        0,
+                        sub.totalAmount - sub.paidAmount
                       );
-                    }
-                    return cashSubs.map((sub) => {
-                      const cleanPhone = sub.primaryPhone.replace(/\D/g, "");
-                      const intlPhone = cleanPhone.startsWith("05")
-                        ? `966${cleanPhone.slice(1)}`
-                        : cleanPhone;
-                      const reminderText = `السلام عليكم أ. ${sub.parentName}، نذكركم بموعد سداد قسط النقل المدرسي (يوم 27 من الشهر) بقيمة ${sub.remainingAmount.toLocaleString(
-                        "en-US"
-                      )} ر.س، ويمكنكم السداد ومتابعة الكشف المالي عبر بوابة ولي الأمر.`;
+                      const hasUnpaidBalance = remaining > 0;
                       return (
                         <div
                           key={sub.id}
                           className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
                         >
                           <div className="space-y-1">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <h3 className="text-sm font-bold text-[#0A192F]">
                                 {sub.parentName}
                               </h3>
@@ -2531,11 +2620,13 @@ function AdminDashboardInner() {
                                   ? "سداد مؤجل"
                                   : sub.paymentMethod === "cash_48h"
                                   ? "كاش خلال 48 ساعة"
-                                  : "متبقي قسط"}
+                                  : hasUnpaidBalance
+                                  ? "متبقي قسط / متأخر"
+                                  : "مجدول / مؤجل"}
                               </span>
                             </div>
                             <p className="text-xs text-slate-600 tabular-nums">
-                              موعد الاستحقاق: {sub.nextInstallmentDate} • جوال:{" "}
+                              موعد الاستحقاق: {sub.deferredDate || sub.nextInstallmentDate} • جوال:{" "}
                               {sub.primaryPhone}
                             </p>
                             {sub.deferredReason && (
@@ -2545,26 +2636,26 @@ function AdminDashboardInner() {
                             )}
                           </div>
 
-                          <div className="flex items-center gap-3">
+                          <div className="flex flex-wrap items-center gap-3">
                             <span className="text-base font-bold text-[#E85D2A] tabular-nums">
-                              {sub.remainingAmount.toLocaleString("en-US")} ر.س
+                              {remaining.toLocaleString("en-US")} ر.س
                             </span>
-                            <a
-                              href={`https://wa.me/${intlPhone}?text=${encodeURIComponent(
-                                reminderText
-                              )}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-full border border-[#1B5DA6] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" />
-                              <span>تذكير واتساب</span>
-                            </a>
+                            {hasUnpaidBalance && (
+                              <a
+                                href={buildDay27ReminderWhatsAppUrl(sub)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-full border border-[#1B5DA6] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
+                              >
+                                <MessageCircle className="h-3.5 w-3.5" />
+                                <span>تذكير واتساب (يوم 27)</span>
+                              </a>
+                            )}
                           </div>
                         </div>
                       );
-                    });
-                  })()}
+                    })
+                  )}
                 </div>
               )}
 
@@ -2580,7 +2671,7 @@ function AdminDashboardInner() {
               <div className="space-y-4">
                 <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
                   <h2 className="text-base font-bold text-[#0A192F]">
-                    طلبات تعديل موقع المنزل وصورة الباب
+                    طلبات تعديل الحي وموقع المنزل وصورة الباب
                   </h2>
                 </div>
 
@@ -2632,7 +2723,7 @@ function AdminDashboardInner() {
 
                         <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
                           <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
-                            <p className="text-slate-500">الموقع السابق</p>
+                            <p className="text-slate-500">الحي والموقع السابق</p>
                             <p className="mt-1 font-bold text-[#0A192F]">
                               {req.oldNeighborhood}
                             </p>
@@ -2645,7 +2736,7 @@ function AdminDashboardInner() {
                           </div>
                           <div className="rounded-xl border border-[#1B5DA6]/40 bg-[#EFF6FF]/40 p-3.5">
                             <p className="text-[#1B5DA6] font-semibold">
-                              الموقع الجديد المطلوب
+                              الحي والموقع الجديد المطلوب
                             </p>
                             <p className="mt-1 font-bold text-[#0A192F]">
                               {req.newNeighborhood}
@@ -3569,146 +3660,177 @@ function AdminDashboardInner() {
         </div>
       )}
 
-      {/* Staff Credentials Management Modal */}
+      {/* Staff Credentials & Parent Password Lookup Modal */}
       {credModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             onClick={() => setCredModalOpen(false)}
             className="fixed inset-0 bg-[#111827]/50 backdrop-blur-sm"
           />
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (adminAuth?.role === "general_manager") {
-                updateStaffCredentials(
-                  "generalManager",
-                  gmUserDraft,
-                  gmPassDraft
-                );
-                updateStaffCredentials("accountant", accUserDraft, accPassDraft);
-                updateStaffCredentials("driver", drvUserDraft, drvPassDraft);
-              } else if (adminAuth?.role === "accountant") {
-                updateStaffCredentials("accountant", accUserDraft, accPassDraft);
-              }
-              setCredSavedNote("تم تحديث بيانات الدخول وحفظها بنجاح.");
-              setTimeout(() => setCredSavedNote(""), 3000);
-            }}
-            className="relative z-10 w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-[#E85D2A]" />
-                <h3 className="text-base font-bold text-[#111827]">
-                  تغيير اسم المستخدم وكلمة المرور
-                </h3>
+          <div className="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (adminAuth?.role === "general_manager") {
+                  updateStaffCredentials(
+                    "generalManager",
+                    gmUserDraft,
+                    gmPassDraft
+                  );
+                  updateStaffCredentials("accountant", accUserDraft, accPassDraft);
+                  updateStaffCredentials("driver", drvUserDraft, drvPassDraft);
+                } else if (adminAuth?.role === "accountant") {
+                  updateStaffCredentials("accountant", accUserDraft, accPassDraft);
+                }
+                setCredSavedNote("تم تحديث بيانات الدخول وحفظها بنجاح.");
+                setTimeout(() => setCredSavedNote(""), 3000);
+              }}
+              className="space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-[#E85D2A]" />
+                  <h3 className="text-base font-bold text-[#111827]">
+                    تغيير اسم المستخدم وكلمة المرور
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCredModalOpen(false)}
+                  className="rounded-full border border-slate-200 p-1.5 text-slate-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setCredModalOpen(false)}
-                className="rounded-full border border-slate-200 p-1.5 text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
 
-            {adminAuth?.role === "general_manager" && (
+              {adminAuth?.role === "general_manager" && (
+                <div className="rounded-2xl border border-slate-200 bg-[#F4F5F7] p-3.5 space-y-2">
+                  <p className="text-xs font-bold text-[#111827]">
+                    حساب المدير العام
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={gmUserDraft}
+                      onChange={(e) => setGmUserDraft(e.target.value)}
+                      placeholder="اسم المستخدم"
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={gmPassDraft}
+                      onChange={(e) => setGmPassDraft(e.target.value)}
+                      placeholder="كلمة المرور"
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="rounded-2xl border border-slate-200 bg-[#F4F5F7] p-3.5 space-y-2">
-                <p className="text-xs font-bold text-[#111827]">
-                  حساب المدير العام
+                <p className="text-xs font-bold text-[#1B5DA6]">
+                  حساب المحاسب المالي
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
                     required
-                    value={gmUserDraft}
-                    onChange={(e) => setGmUserDraft(e.target.value)}
+                    value={accUserDraft}
+                    onChange={(e) => setAccUserDraft(e.target.value)}
                     placeholder="اسم المستخدم"
                     className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
                   />
                   <input
                     type="text"
                     required
-                    value={gmPassDraft}
-                    onChange={(e) => setGmPassDraft(e.target.value)}
+                    value={accPassDraft}
+                    onChange={(e) => setAccPassDraft(e.target.value)}
                     placeholder="كلمة المرور"
                     className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
                   />
                 </div>
               </div>
-            )}
 
-            <div className="rounded-2xl border border-slate-200 bg-[#F4F5F7] p-3.5 space-y-2">
-              <p className="text-xs font-bold text-[#1B5DA6]">
-                حساب المحاسب المالي
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  required
-                  value={accUserDraft}
-                  onChange={(e) => setAccUserDraft(e.target.value)}
-                  placeholder="اسم المستخدم"
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
-                />
-                <input
-                  type="text"
-                  required
-                  value={accPassDraft}
-                  onChange={(e) => setAccPassDraft(e.target.value)}
-                  placeholder="كلمة المرور"
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
-                />
-              </div>
-            </div>
+              {adminAuth?.role === "general_manager" && (
+                <div className="rounded-2xl border border-slate-200 bg-[#F4F5F7] p-3.5 space-y-2">
+                  <p className="text-xs font-bold text-[#E85D2A]">
+                    حساب السائق الميداني العام
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={drvUserDraft}
+                      onChange={(e) => setDrvUserDraft(e.target.value)}
+                      placeholder="اسم المستخدم"
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={drvPassDraft}
+                      onChange={(e) => setDrvPassDraft(e.target.value)}
+                      placeholder="كلمة المرور"
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
+                    />
+                  </div>
+                </div>
+              )}
 
-            {adminAuth?.role === "general_manager" && (
-              <div className="rounded-2xl border border-slate-200 bg-[#F4F5F7] p-3.5 space-y-2">
-                <p className="text-xs font-bold text-[#E85D2A]">
-                  حساب السائق الميداني العام
+              {credSavedNote && (
+                <p className="text-xs font-bold text-emerald-700">
+                  {credSavedNote}
                 </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={drvUserDraft}
-                    onChange={(e) => setDrvUserDraft(e.target.value)}
-                    placeholder="اسم المستخدم"
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={drvPassDraft}
-                    onChange={(e) => setDrvPassDraft(e.target.value)}
-                    placeholder="كلمة المرور"
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs tabular-nums"
-                  />
-                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCredModalOpen(false)}
+                  className="rounded-full border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600"
+                >
+                  إغلاق
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-full bg-[#1B5DA6] px-5 py-2 text-xs font-bold text-white hover:bg-[#111827]"
+                >
+                  حفظ التغييرات
+                </button>
               </div>
-            )}
+            </form>
 
-            {credSavedNote && (
-              <p className="text-xs font-bold text-emerald-700">
-                {credSavedNote}
+            {/* Parent Password Lookup by Phone / Reference / Name */}
+            <div className="border-t border-slate-200 pt-4 space-y-2.5">
+              <p className="text-xs font-bold text-[#0A192F]">
+                استعلام عن كلمة السر الحالية لولي الأمر (برقم الجوال أو المرجع)
               </p>
-            )}
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setCredModalOpen(false)}
-                className="rounded-full border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600"
-              >
-                إغلاق
-              </button>
-              <button
-                type="submit"
-                className="rounded-full bg-[#1B5DA6] px-5 py-2 text-xs font-bold text-white hover:bg-[#111827]"
-              >
-                حفظ التغييرات
-              </button>
+              <input
+                type="text"
+                value={passwordLookupQuery}
+                onChange={(e) => setPasswordLookupQuery(e.target.value)}
+                placeholder="اكتب رقم الجوال أو المرجع أو اسم ولي الأمر..."
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs tabular-nums"
+              />
+              {passwordLookupMatches.length > 0 && (
+                <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3">
+                  {passwordLookupMatches.map((m) => (
+                    <div key={m.id} className="py-2 text-xs space-y-0.5">
+                      <p className="font-bold text-[#0A192F]">
+                        {m.parentName} ({m.referenceCode})
+                      </p>
+                      <p className="text-slate-600 tabular-nums">
+                        جوال/مستخدم: <strong>{m.username || m.primaryPhone}</strong> • كلمة السر الحالية:{" "}
+                        <strong className="text-[#1B5DA6]">{m.password || "1234"}</strong>
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          </form>
+          </div>
         </div>
       )}
     </div>
