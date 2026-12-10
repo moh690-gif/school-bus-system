@@ -553,6 +553,8 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const migratedLegacySubsRef = useRef(false);
   const auto27thProcessedRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+  const pendingLocalWriteRef = useRef(false);
 
   const enforceSessionFreshness = useCallback((updatedAt?: number) => {
     if (!updatedAt || updatedAt <= 0) return;
@@ -631,6 +633,11 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
     const unsubCore = onSnapshot(
       coreDocRef,
       (snapshot) => {
+        if (pendingLocalWriteRef.current) {
+          coreLoaded = true;
+          checkHydrated();
+          return;
+        }
         if (snapshot.exists()) {
           const rawData = snapshot.data() as Partial<CoreConfigState> & {
             subscriptions?: Subscription[];
@@ -698,6 +705,9 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
     return () => {
       unsubCore();
       unsubSubs();
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+      }
     };
   }, [enforceSessionFreshness]);
 
@@ -767,14 +777,29 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       });
       coreRef.current = next;
       setCoreState(next);
+      pendingLocalWriteRef.current = true;
 
-      const coreDocRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
-      setDoc(coreDocRef, next)
-        .then(() => setStorageWarning(null))
-        .catch((err) => {
-          console.error("Failed to save core config:", err);
-          setStorageWarning("تعذر حفظ الإعدادات في السحابة، تحقق من الاتصال بالإنترنت.");
-        });
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+
+      saveTimerRef.current = window.setTimeout(() => {
+        const latestState = coreRef.current;
+        const coreDocRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
+        setDoc(coreDocRef, latestState)
+          .then(() => setStorageWarning(null))
+          .catch((err) => {
+            console.error("Failed to save core config:", err);
+            setStorageWarning(
+              "تعذر حفظ الإعدادات في السحابة، تحقق من الاتصال بالإنترنت أو حجم الصور."
+            );
+          })
+          .finally(() => {
+            window.setTimeout(() => {
+              pendingLocalWriteRef.current = false;
+            }, 400);
+          });
+      }, 600);
     },
     []
   );
