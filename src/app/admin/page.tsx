@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -229,6 +230,7 @@ function buildDay27ReminderWhatsAppUrl(sub: Subscription): string {
 }
 
 function AdminDashboardInner() {
+  const router = useRouter();
   const {
     isHydrated,
     adminAuth,
@@ -336,6 +338,11 @@ function AdminDashboardInner() {
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  };
+
+  const handleAdminLogout = () => {
+    logoutAdmin();
+    router.push("/");
   };
 
   const [waModalSub, setWaModalSub] = useState<Subscription | null>(null);
@@ -940,7 +947,7 @@ function AdminDashboardInner() {
 
           <button
             type="button"
-            onClick={logoutAdmin}
+            onClick={handleAdminLogout}
             className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-red-300 hover:text-red-700"
           >
             <LogOut className="h-3.5 w-3.5" />
