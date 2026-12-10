@@ -17,14 +17,20 @@ const PAGE_ROUTES = [
 ];
 
 export function AdminSiteCmsPanel() {
-  const { siteContent, updateSiteContent, settings, updateSettings } =
-    useSchoolBus();
+  const {
+    siteContent,
+    updateSiteContent,
+    settings,
+    updateSettings,
+    storageWarning,
+  } = useSchoolBus();
 
   const [draftContent, setDraftContent] =
     useState<SiteContentConfig>(siteContent);
   const [draftSettings, setDraftSettings] =
     useState<InstitutionalSettings>(settings);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [savedToast, setSavedToast] = useState("");
   const [errorToast, setErrorToast] = useState("");
 
@@ -56,11 +62,28 @@ export function AdminSiteCmsPanel() {
 
   const handleSaveAll = () => {
     setErrorToast("");
+    const payloadSize = new Blob([
+      JSON.stringify({ draftContent, draftSettings }),
+    ]).size;
+
+    if (payloadSize > 850 * 1024) {
+      setErrorToast(
+        `حجم البيانات والصور كبير جداً (${Math.round(
+          payloadSize / 1024
+        )} KB). الحد الأقصى المسموح في قاعدة البيانات هو 850 KB. قلل عدد الصور المرفوعة أو أعد رفعها بجودة أصغر.`
+      );
+      return;
+    }
+
+    setIsSaving(true);
     updateSiteContent(() => draftContent);
-    updateSettings(() => draftSettings);
-    setHasUnsavedChanges(false);
-    setSavedToast("تم حفظ جميع التعديلات وتثبيتها على الموقع بنجاح.");
-    setTimeout(() => setSavedToast(""), 3500);
+    setTimeout(() => {
+      updateSettings(() => draftSettings);
+      setHasUnsavedChanges(false);
+      setIsSaving(false);
+      setSavedToast("تم حفظ جميع التعديلات وتثبيتها على الموقع بنجاح.");
+      setTimeout(() => setSavedToast(""), 4000);
+    }, 150);
   };
 
   const handleDiscardChanges = () => {
@@ -77,13 +100,15 @@ export function AdminSiteCmsPanel() {
     setErrorToast("");
     try {
       const compressed = await compressImageFile(file, {
-        maxDimension: 900,
-        quality: 0.65,
-        maxBytes: 140 * 1024,
+        maxDimension: 800,
+        quality: 0.6,
+        maxBytes: 90 * 1024,
       });
       onUrl(compressed.dataUrl);
       const kb = Math.max(1, Math.round(compressed.compressedBytes / 1024));
-      setSavedToast(`تم تجهيز الصورة (${kb} KB) — اضغط «حفظ واعتماد التغييرات» لتثبيتها.`);
+      setSavedToast(
+        `تم تجهيز الصورة (${kb} KB) — اضغط «حفظ واعتماد التغييرات» لتثبيتها.`
+      );
     } catch (err) {
       setErrorToast(
         err instanceof Error ? err.message : "تعذر ضغط الصورة المرفوعة."
@@ -111,9 +136,9 @@ export function AdminSiteCmsPanel() {
               {savedToast}
             </span>
           )}
-          {errorToast && (
+          {(errorToast || storageWarning) && (
             <span className="rounded-full bg-red-50 border border-red-200 px-3.5 py-1.5 text-xs font-bold text-red-700">
-              {errorToast}
+              {errorToast || storageWarning}
             </span>
           )}
 
@@ -131,16 +156,18 @@ export function AdminSiteCmsPanel() {
           <button
             type="button"
             onClick={handleSaveAll}
-            disabled={!hasUnsavedChanges}
+            disabled={!hasUnsavedChanges || isSaving}
             className={`inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-bold text-white transition-colors ${
-              hasUnsavedChanges
+              hasUnsavedChanges && !isSaving
                 ? "bg-[#E85D2A] hover:bg-[#D14B1A] shadow-sm"
                 : "bg-slate-400 cursor-not-allowed"
             }`}
           >
             <Check className="h-4 w-4" />
             <span>
-              {hasUnsavedChanges
+              {isSaving
+                ? "جاري الحفظ..."
+                : hasUnsavedChanges
                 ? "حفظ واعتماد التغييرات"
                 : "جميع التغييرات محفوظة"}
             </span>
@@ -638,7 +665,7 @@ export function AdminSiteCmsPanel() {
         </div>
       </div>
 
-      {/* 3. Photo Cards Section (Header, Cards Add/Delete/Edit/Route/Auth) */}
+      {/* 3. Photo Cards Section */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
           <h3 className="text-sm font-bold text-[#111827]">
