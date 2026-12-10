@@ -173,6 +173,13 @@ function toSaudiWhatsAppIntl(phone?: string): string {
   return cleanPhone;
 }
 
+function getParentPortalUrl(): string {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}/parent`;
+  }
+  return "/parent";
+}
+
 function buildMissingFieldsWhatsAppUrl(sub: Subscription): string {
   const intlPhone = toSaudiWhatsAppIntl(sub.primaryPhone);
   const missingList =
@@ -198,21 +205,26 @@ function buildTransferReviewWhatsAppUrl(params: {
   referenceCode: string;
   amount: number;
   approved: boolean;
+  rejectionReason?: string;
 }): string {
   const intlPhone = toSaudiWhatsAppIntl(params.phone);
   const formattedAmt = params.amount.toLocaleString("en-US");
+  const reasonLine = params.rejectionReason?.trim()
+    ? `\nسبب الرفض: ${params.rejectionReason.trim()}`
+    : "";
   const text = params.approved
     ? `السلام عليكم أ. ${params.parentName}\nتم قبول ومطابقة حوالة قسط النقل المدرسي (المرجع: ${params.referenceCode}) بمبلغ ${formattedAmt} ر.س وتحديث رصيدكم المالي بنجاح.`
-    : `السلام عليكم أ. ${params.parentName}\nنعتذر، لم يتم اعتماد إيصال الحوالة (المرجع: ${params.referenceCode}) بمبلغ ${formattedAmt} ر.س، يرجى مراجعة القسم المالي أو إعادة رفع إيصال واضح.`;
+    : `السلام عليكم أ. ${params.parentName}\nنعتذر، لم يتم اعتماد إيصال الحوالة (المرجع: ${params.referenceCode}) بمبلغ ${formattedAmt} ر.س لعدم وصول الإشعار أو عدم وضوح الإيصال.${reasonLine}\nيرجى التواصل مع قسم الإدارة أو المحاسبة أو إعادة رفع إيصال واضح عبر بوابة ولي الأمر: ${getParentPortalUrl()}`;
   return `https://wa.me/${intlPhone}?text=${encodeURIComponent(text)}`;
 }
 
 function buildDay27ReminderWhatsAppUrl(sub: Subscription): string {
   const intlPhone = toSaudiWhatsAppIntl(sub.primaryPhone);
   const remaining = Math.max(0, sub.totalAmount - sub.paidAmount);
-  const text = `السلام عليكم أ. ${sub.parentName}، نذكركم بأن اليوم 27 من الشهر هو موعد سداد قسط النقل المدرسي المتبقي وقدره ${remaining.toLocaleString(
+  const portalUrl = getParentPortalUrl();
+  const text = `السلام عليكم أ. ${sub.parentName}، نذكركم بموعد سداد قسط النقل المدرسي (يوم 27 من الشهر) بقيمة ${remaining.toLocaleString(
     "en-US"
-  )} ر.س (رقم الاشتراك: ${sub.referenceCode})، نأمل المبادرة بالسداد أو رفع الإيصال عبر بوابة ولي الأمر.`;
+  )} ر.س (رقم الاشتراك: ${sub.referenceCode})، ويمكنكم السداد ومتابعة الكشف المالي عبر بوابة ولي الأمر عبر الرابط:\n${portalUrl}`;
   return `https://wa.me/${intlPhone}?text=${encodeURIComponent(text)}`;
 }
 
@@ -336,6 +348,12 @@ function AdminDashboardInner() {
   >({});
   const [rejectionReasons, setRejectionReasons] = useState<
     Record<string, string>
+  >({});
+  const [transferRejectionReasons, setTransferRejectionReasons] = useState<
+    Record<string, string>
+  >({});
+  const [rejectedReceiptIds, setRejectedReceiptIds] = useState<
+    Record<string, boolean>
   >({});
   const [cashAmounts, setCashAmounts] = useState<Record<string, string>>({});
   const [cashDates, setCashDates] = useState<Record<string, string>>({});
@@ -2227,76 +2245,56 @@ function AdminDashboardInner() {
                         .map((inst) => (
                           <div
                             key={inst.id}
-                            className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                            className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
                           >
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-slate-500 tabular-nums">
-                                  {inst.referenceCode}
-                                </span>
-                                <span
-                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                    inst.status === "pending"
-                                      ? "bg-[#FFF3EE] text-[#E85D2A]"
+                            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                    {inst.referenceCode}
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                      inst.status === "pending"
+                                        ? "bg-[#FFF3EE] text-[#E85D2A]"
+                                        : inst.status === "approved"
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-red-50 text-red-700"
+                                    }`}
+                                  >
+                                    {inst.status === "pending"
+                                      ? "قسط جديد بانتظار الاعتماد"
                                       : inst.status === "approved"
-                                      ? "bg-emerald-50 text-emerald-700"
-                                      : "bg-red-50 text-red-700"
-                                  }`}
-                                >
-                                  {inst.status === "pending"
-                                    ? "قسط جديد بانتظار الاعتماد"
-                                    : inst.status === "approved"
-                                    ? "تم الاعتماد والتسجيل"
-                                    : "مرفوض"}
-                                </span>
+                                      ? "تم الاعتماد والتسجيل"
+                                      : "مرفوض"}
+                                  </span>
+                                </div>
+                                <h3 className="mt-1 text-base font-bold text-[#0A192F]">
+                                  {inst.parentName} —{" "}
+                                  <span className="text-[#E85D2A] tabular-nums">
+                                    {inst.amount.toLocaleString("en-US")} ر.س
+                                  </span>
+                                </h3>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                  {inst.note} • جوال: {inst.primaryPhone}
+                                </p>
                               </div>
-                              <h3 className="mt-1 text-base font-bold text-[#0A192F]">
-                                {inst.parentName} —{" "}
-                                <span className="text-[#E85D2A] tabular-nums">
-                                  {inst.amount.toLocaleString("en-US")} ر.س
-                                </span>
-                              </h3>
-                              <p className="mt-0.5 text-xs text-slate-500">
-                                {inst.note} • جوال: {inst.primaryPhone}
-                              </p>
-                            </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewImage({
-                                    title: `إيصال قسط ${inst.parentName}`,
-                                    url: inst.receiptImageUrl,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                                <span>عرض الإيصال</span>
-                              </button>
-                              {inst.status === "pending" ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      resolveInstallmentRequest(inst.id, false)
-                                    }
-                                    className="rounded-full border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-                                  >
-                                    رفض
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      resolveInstallmentRequest(inst.id, true)
-                                    }
-                                    className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
-                                  >
-                                    قبول واعتماد القسط
-                                  </button>
-                                </>
-                              ) : (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewImage({
+                                      title: `إيصال قسط ${inst.parentName}`,
+                                      url: inst.receiptImageUrl,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
+                                >
+                                  <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                                  <span>مشاهدة الإيصال</span>
+                                </button>
+
                                 <a
                                   href={buildTransferReviewWhatsAppUrl({
                                     phone: inst.primaryPhone,
@@ -2304,6 +2302,8 @@ function AdminDashboardInner() {
                                     referenceCode: inst.referenceCode,
                                     amount: inst.amount,
                                     approved: inst.status === "approved",
+                                    rejectionReason:
+                                      transferRejectionReasons[inst.id],
                                   })}
                                   target="_blank"
                                   rel="noopener noreferrer"
@@ -2312,12 +2312,51 @@ function AdminDashboardInner() {
                                   <MessageCircle className="h-3.5 w-3.5" />
                                   <span>
                                     {inst.status === "approved"
-                                      ? "رسالة واتساب (قبول)"
-                                      : "رسالة واتساب (رفض)"}
+                                      ? "واتساب (قبول)"
+                                      : "واتساب (رفض / تنبيه)"}
                                   </span>
                                 </a>
-                              )}
+                              </div>
                             </div>
+
+                            {inst.status === "pending" && (
+                              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                                <input
+                                  type="text"
+                                  value={transferRejectionReasons[inst.id] ?? ""}
+                                  onChange={(e) =>
+                                    setTransferRejectionReasons((prev) => ({
+                                      ...prev,
+                                      [inst.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="سبب الرفض (مثال: لم يصل إشعار الحوالة)"
+                                  className="min-w-[230px] flex-1 sm:flex-initial rounded-full border border-slate-300 px-3.5 py-2 text-xs focus:border-red-400 focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    resolveInstallmentRequest(
+                                      inst.id,
+                                      false,
+                                      transferRejectionReasons[inst.id]
+                                    )
+                                  }
+                                  className="rounded-full border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                >
+                                  رفض وإشعار ولي الأمر
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    resolveInstallmentRequest(inst.id, true)
+                                  }
+                                  className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                                >
+                                  قبول واعتماد القسط
+                                </button>
+                              </div>
+                            )}
                           </div>
                         ))}
                     </div>
@@ -2353,97 +2392,139 @@ function AdminDashboardInner() {
                               ? sub.paidAmount
                               : effectiveTransferAmt)
                         );
+                        const isMarkedRejected = Boolean(
+                          rejectedReceiptIds[sub.id]
+                        );
                         return (
                           <div
                             key={sub.id}
-                            className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                            className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
                           >
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-bold text-slate-500 tabular-nums">
-                                  {sub.referenceCode}
-                                </span>
-                                <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
-                                  {PAYMENT_METHOD_LABELS[sub.paymentMethod] ||
-                                    sub.paymentMethod}
-                                </span>
-                                <span
-                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                    sub.receiptVerified
-                                      ? "bg-emerald-50 text-emerald-700"
-                                      : "bg-[#FFF3EE] text-[#E85D2A]"
-                                  }`}
-                                >
-                                  {sub.receiptVerified
-                                    ? "عملية مؤكدة"
-                                    : "بانتظار المطابقة البنكية"}
-                                </span>
+                            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                    {sub.referenceCode}
+                                  </span>
+                                  <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                                    {PAYMENT_METHOD_LABELS[sub.paymentMethod] ||
+                                      sub.paymentMethod}
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                      sub.receiptVerified
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : isMarkedRejected
+                                        ? "bg-red-50 text-red-700"
+                                        : "bg-[#FFF3EE] text-[#E85D2A]"
+                                    }`}
+                                  >
+                                    {sub.receiptVerified
+                                      ? "عملية مؤكدة"
+                                      : isMarkedRejected
+                                      ? "مرفوض — بانتظار إعادة الرفع"
+                                      : "بانتظار المطابقة البنكية"}
+                                  </span>
+                                </div>
+                                <h3 className="mt-1 text-base font-bold text-[#0A192F]">
+                                  {sub.parentName}
+                                </h3>
+                                <p className="mt-1 text-xs text-slate-600 tabular-nums">
+                                  المحوّل:{" "}
+                                  {effectiveTransferAmt.toLocaleString("en-US")}{" "}
+                                  ر.س • الإجمالي:{" "}
+                                  {sub.totalAmount.toLocaleString("en-US")} ر.س •
+                                  المتبقي: {remAfter.toLocaleString("en-US")} ر.س
+                                </p>
                               </div>
-                              <h3 className="mt-1 text-base font-bold text-[#0A192F]">
-                                {sub.parentName}
-                              </h3>
-                              <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                                المحوّل: {effectiveTransferAmt.toLocaleString("en-US")}{" "}
-                                ر.س • الإجمالي:{" "}
-                                {sub.totalAmount.toLocaleString("en-US")} ر.س •
-                                المتبقي: {remAfter.toLocaleString("en-US")} ر.س
-                              </p>
-                            </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
-                              {sub.receiptImageUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPreviewImage({
-                                      title: `إيصال ${sub.parentName}`,
-                                      url: sub.receiptImageUrl!,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
-                                >
-                                  <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                                  <span>عرض الإيصال</span>
-                                </button>
-                              )}
-
-                              {!sub.receiptVerified ? (
-                                <>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {sub.receiptImageUrl && (
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      verifyReceiptOnly(sub.id, false)
+                                      setPreviewImage({
+                                        title: `إيصال ${sub.parentName}`,
+                                        url: sub.receiptImageUrl!,
+                                      })
                                     }
-                                    className="rounded-full border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
                                   >
-                                    رفض الإيصال
+                                    <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                                    <span>مشاهدة الإيصال</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => verifyReceiptOnly(sub.id, true)}
-                                    className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
-                                  >
-                                    قبول واعتماد ({effectiveTransferAmt} ر.س)
-                                  </button>
-                                </>
-                              ) : (
+                                )}
+
                                 <a
                                   href={buildTransferReviewWhatsAppUrl({
                                     phone: sub.primaryPhone,
                                     parentName: sub.parentName,
                                     referenceCode: sub.referenceCode,
                                     amount: effectiveTransferAmt,
-                                    approved: true,
+                                    approved: sub.receiptVerified,
+                                    rejectionReason:
+                                      transferRejectionReasons[sub.id],
                                   })}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
                                 >
                                   <MessageCircle className="h-3.5 w-3.5" />
-                                  <span>رسالة واتساب (قبول)</span>
+                                  <span>
+                                    {sub.receiptVerified
+                                      ? "واتساب (قبول)"
+                                      : "واتساب (رفض / تنبيه)"}
+                                  </span>
                                 </a>
-                              )}
+                              </div>
                             </div>
+
+                            {!sub.receiptVerified && (
+                              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                                <input
+                                  type="text"
+                                  value={transferRejectionReasons[sub.id] ?? ""}
+                                  onChange={(e) =>
+                                    setTransferRejectionReasons((prev) => ({
+                                      ...prev,
+                                      [sub.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="سبب الرفض (مثال: الإيصال غير مرفق أو غير واضح)"
+                                  className="min-w-[230px] flex-1 sm:flex-initial rounded-full border border-slate-300 px-3.5 py-2 text-xs focus:border-red-400 focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    verifyReceiptOnly(
+                                      sub.id,
+                                      false,
+                                      transferRejectionReasons[sub.id]
+                                    );
+                                    setRejectedReceiptIds((prev) => ({
+                                      ...prev,
+                                      [sub.id]: true,
+                                    }));
+                                  }}
+                                  className="rounded-full border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                >
+                                  رفض وإشعار ولي الأمر
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    verifyReceiptOnly(sub.id, true);
+                                    setRejectedReceiptIds((prev) => ({
+                                      ...prev,
+                                      [sub.id]: false,
+                                    }));
+                                  }}
+                                  className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                                >
+                                  قبول واعتماد ({effectiveTransferAmt} ر.س)
+                                </button>
+                              </div>
+                            )}
                           </div>
                         );
                       })
@@ -3354,6 +3435,7 @@ function AdminDashboardInner() {
                   required
                   value={manParentName}
                   onChange={(e) => setManParentName(e.target.value)}
+                  placeholder="مثال: خالد عبد العزيز اليامي"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -3433,7 +3515,7 @@ function AdminDashboardInner() {
                         )
                       );
                     }}
-                    placeholder="اسم الطالب الكامل"
+                    placeholder="مثال: فيصل خالد اليامي"
                     className="sm:col-span-6 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                   />
                   <select
