@@ -129,9 +129,6 @@ export default function HomePage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8 space-y-16 md:space-y-24">
-      {/* ========================================================= */}
-      {/* 1. ARCHITECTURAL CUTOUT HERO WITH AUTO-ROTATING PHOTOS    */}
-      {/* ========================================================= */}
       <section className="space-y-6">
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
           <motion.div
@@ -146,20 +143,8 @@ export default function HomePage() {
               </span>
             </h1>
           </motion.div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-right shadow-xs">
-              <div className="text-xs font-bold text-[#E85D2A]">
-                {resolvedContent.heroTrustStars}
-              </div>
-              <div className="text-xs font-semibold text-slate-700">
-                {resolvedContent.heroTrustLabel}
-              </div>
-            </div>
-          </div>
         </div>
 
-        {/* Curved Cutout Frame with Auto-Rotating Photography */}
         {currentSlide && (
           <div
             className="space-y-4"
@@ -180,7 +165,6 @@ export default function HomePage() {
                 />
               </AnimatePresence>
 
-              {/* Top-Left Cutout Badge */}
               <div className="cutout-top-left hidden sm:flex absolute top-0 left-0 items-center gap-2 rounded-br-[28px] bg-[#F4F5F7] px-6 py-3.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-[#E85D2A]" />
                 <span className="text-xs font-bold text-[#111827]">
@@ -188,7 +172,6 @@ export default function HomePage() {
                 </span>
               </div>
 
-              {/* Bottom-Right Cutout Info Block (Desktop/Tablet) */}
               <div className="cutout-bottom-right hidden sm:block absolute bottom-0 right-0 w-80 rounded-tl-[28px] bg-[#F4F5F7] pt-5 pl-6 pr-2 pb-2">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -213,7 +196,6 @@ export default function HomePage() {
                 </p>
               </div>
 
-              {/* Bottom-Left Fleet Switcher Thumbnails (Desktop) */}
               <div className="hidden lg:flex absolute bottom-5 left-5 items-center gap-2 rounded-2xl bg-white/90 p-2 backdrop-blur-md shadow-lg">
                 {slides.map((slide, idx) => {
                   const active = activeSlideIndex === idx;
@@ -249,7 +231,6 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Mobile Info & Thumbnail Bar Below Hero Image */}
             <div className="sm:hidden rounded-2xl bg-white p-4 border border-slate-200 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -291,9 +272,6 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* ========================================================= */}
-      {/* 2. FANNED REAL-PHOTOGRAPHY CARDS (4 Cards on Desktop)     */}
-      {/* ========================================================= */}
       {photoCards.length > 0 && currentCard && (
         <section className="space-y-8">
           <div className="flex flex-col items-center text-center space-y-2">
@@ -305,7 +283,6 @@ export default function HomePage() {
             </h2>
           </div>
 
-          {/* Desktop: 4 Fanned Tilted Cards */}
           <div className="hidden lg:grid lg:grid-cols-4 gap-5 pt-3">
             {photoCards.map((card, i) => {
               const tiltClass = CARD_TILT_CLASSES[i % CARD_TILT_CLASSES.length];
@@ -346,7 +323,6 @@ export default function HomePage() {
             })}
           </div>
 
-          {/* Mobile & Tablet (< lg): Fanned Tilted Peeking Card Deck */}
           <div
             className="lg:hidden space-y-5"
             onTouchStart={() => setCardsPaused(true)}
@@ -488,9 +464,6 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* ========================================================= */}
-      {/* 3. 4 TEXT PILLARS + CENTER CIRCULAR PHOTO HUB              */}
-      {/* ========================================================= */}
       {currentPillar && (
         <section className="rounded-[30px] bg-white p-6 sm:p-12 border border-slate-200/80">
           <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 md:flex-row md:items-end">
@@ -512,7 +485,6 @@ export default function HomePage() {
           </div>
 
           <div className="mt-8 grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-            {/* Right/First 2 Text Boxes */}
             <div className="lg:col-span-3 space-y-5">
               {leftPillars.map((item) => {
                 const active = activePillarId === item.id;
@@ -546,7 +518,6 @@ export default function HomePage() {
               })}
             </div>
 
-            {/* Center Circular Image */}
             <div className="lg:col-span-6 flex items-center justify-center py-4">
               <div className="relative flex h-64 w-64 sm:h-72 sm:w-72 items-center justify-center">
                 <div className="absolute inset-0 rounded-full border border-slate-200/80" />
@@ -570,7 +541,6 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Left/Second 2 Text Boxes */}
             <div className="lg:col-span-3 space-y-5">
               {rightPillars.map((item) => {
                 const active = activePillarId === item.id;
@@ -628,9 +598,6 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* ========================================================= */}
-      {/* 4. DYNAMIC CMS PHOTO CTA SECTION                          */}
-      {/* ========================================================= */}
       <section className="relative overflow-hidden rounded-[30px] bg-[#111827] text-white">
         <img
           src={resolvedContent.ctaBackgroundImage || "/hero-3.webp"}
