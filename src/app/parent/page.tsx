@@ -4,17 +4,17 @@ import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
-  AlertCircle,
   ArrowLeft,
   Bell,
+  Building2,
   Check,
+  Copy,
   Edit3,
   KeyRound,
   Lock,
   LogOut,
   MapPin,
   MessageCircle,
-  Plus,
   Receipt,
   ShieldCheck,
   Upload,
@@ -25,10 +25,13 @@ import { useSchoolBus } from "@/context/SchoolBusContext";
 import { NAJRAN_NEIGHBORHOODS } from "@/data/seedData";
 import { AbsenceType, Subscription } from "@/types/transport";
 import { compressImageFile } from "@/lib/imageCompression";
-import { getNext27thRiyadhISO } from "@/lib/dateTime";
+import {
+  formatRiyadhTime,
+  getNext27thRiyadhISO,
+  getRiyadhDateISO,
+} from "@/lib/dateTime";
 import {
   isValidSaudiPhone,
-  normalizeSaudiPhone,
   sanitizePhoneInput,
   sanitizeText,
 } from "@/lib/security";
@@ -61,7 +64,9 @@ function ParentPortalInner() {
     subscriptions,
     packages,
     buses,
+    bankAccounts,
     settings,
+    installmentRequests,
     parentNotifications,
     markNotificationRead,
     markAllParentNotificationsRead,
@@ -97,7 +102,14 @@ function ParentPortalInner() {
   const [locationReason, setLocationReason] = useState("");
   const [locationFeedback, setLocationFeedback] = useState("");
 
-  // New installment payment receipt form state
+  // Active Banks & Installment payment receipt form state
+  const activeBanks = useMemo(
+    () => (bankAccounts ?? []).filter((b) => b.active !== false),
+    [bankAccounts]
+  );
+
+  const [selectedBankId, setSelectedBankId] = useState<string>("");
+  const [copiedIbanId, setCopiedIbanId] = useState<string>("");
   const [installmentAmount, setInstallmentAmount] = useState("");
   const [installmentReceiptUrl, setInstallmentReceiptUrl] = useState("");
   const [installmentReceiptInfo, setInstallmentReceiptInfo] = useState("");
@@ -127,6 +139,16 @@ function ParentPortalInner() {
       setNewDoorImageUrl(activeSubscription.doorImageUrl || "/door-sample.webp");
     }
   }, [activeSubscription]);
+
+  useEffect(() => {
+    if (activeBanks.length > 0 && !selectedBankId) {
+      const preferred =
+        (activeSubscription?.selectedBankId &&
+          activeBanks.find((b) => b.id === activeSubscription.selectedBankId)?.id) ||
+        activeBanks[0].id;
+      setSelectedBankId(preferred);
+    }
+  }, [activeBanks, activeSubscription?.selectedBankId, selectedBankId]);
 
   if (!isHydrated) {
     return (
@@ -186,12 +208,27 @@ function ParentPortalInner() {
   const myNotifications = parentNotifications.filter(
     (n) => n.subscriptionId === activeSubscription.id
   );
+  const myInstallmentRequests = (installmentRequests ?? []).filter(
+    (r) => r.subscriptionId === activeSubscription.id
+  );
   const unreadCount = myNotifications.filter((n) => !n.read).length;
   const remainingAmt = Math.max(
     0,
     activeSubscription.totalAmount - activeSubscription.paidAmount
   );
   const next27thDate = getNext27thRiyadhISO();
+  const chosenBank =
+    activeBanks.find((b) => b.id === selectedBankId) ?? activeBanks[0];
+
+  const handleCopyText = async (idKey: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIbanId(idKey);
+      setTimeout(() => setCopiedIbanId(""), 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
 
   const handleSavePhones = (e: React.FormEvent) => {
     e.preventDefault();
@@ -275,11 +312,18 @@ function ParentPortalInner() {
       return;
     }
 
+    const exactDate = getRiyadhDateISO();
+    const exactTime = formatRiyadhTime();
+    const bankLabel = chosenBank?.bankName || settings.bankName;
+
     submitInstallmentRequest({
       subscriptionId: activeSubscription.id,
       amount: amt,
       receiptImageUrl: installmentReceiptUrl,
-      note: sanitizeText(installmentNote, 180) || "سداد قسط من بوابة ولي الأمر",
+      bankName: bankLabel,
+      note:
+        sanitizeText(installmentNote, 140) ||
+        `سداد قسط (${bankLabel} — ${exactDate} الساعة ${exactTime})`,
     });
 
     setInstallmentAmount("");
@@ -287,9 +331,9 @@ function ParentPortalInner() {
     setInstallmentReceiptInfo("");
     setInstallmentNote("");
     setInstallmentFeedback(
-      "تم إرسال إيصال القسط للمحاسبة وسيُحدّث رصيدك فور مطابقة الحوالة."
+      `تم إرسال إيصال القسط (${bankLabel}) بتاريخ ${exactDate} الساعة ${exactTime} وسيُحدّث رصيدك فور المطابقة.`
     );
-    setTimeout(() => setInstallmentFeedback(""), 4500);
+    setTimeout(() => setInstallmentFeedback(""), 5000);
   };
 
   return (
@@ -490,6 +534,11 @@ function ParentPortalInner() {
                           ? "غائب مساءً"
                           : "غائب يوم كامل"}
                       </strong>
+                      {stu.driverUpdatedAt ? (
+                        <span className="mr-2 text-slate-500 tabular-nums">
+                          • آخر تحديث للحافلة: {stu.driverUpdatedAt}
+                        </span>
+                      ) : null}
                     </p>
                   </div>
 
@@ -595,16 +644,94 @@ function ParentPortalInner() {
           {remainingAmt > 0 && (
             <form
               onSubmit={handleInstallmentSubmit}
-              className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xs"
+              className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 shadow-xs"
             >
               <div className="border-b border-slate-200 pb-3">
-                <h2 className="text-base font-bold text-[#0A192F]">
-                  رفع إيصال سداد قسط جديد
-                </h2>
-                <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                  {settings.bankName} — الآيبان: {settings.iban}
+                <div className="flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-[#1B5DA6]" />
+                  <h2 className="text-base font-bold text-[#0A192F]">
+                    رفع إيصال سداد قسط جديد — اختر الحساب البنكي
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  اختر البنك الذي تم التحويل إليه من الحسابات البنكية المعتمدة أدناه، وسيتم تسجيل الوقت والتاريخ الدقيق للعملية تلقائياً.
                 </p>
               </div>
+
+              {/* All Active Bank Accounts Selector */}
+              {activeBanks.length > 0 ? (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {activeBanks.map((bank) => {
+                    const isSelected = chosenBank?.id === bank.id;
+                    return (
+                      <div
+                        key={bank.id}
+                        onClick={() => setSelectedBankId(bank.id)}
+                        className={`cursor-pointer rounded-2xl border p-4 transition-all space-y-2 ${
+                          isSelected
+                            ? "border-[#1B5DA6] bg-[#EFF6FF]/60 ring-1 ring-[#1B5DA6]"
+                            : "border-slate-200 bg-[#F8FAFC] hover:border-slate-300"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[#0A192F]">
+                            {bank.bankName}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                              isSelected
+                                ? "bg-[#1B5DA6] text-white"
+                                : "bg-white text-slate-600 border border-slate-200"
+                            }`}
+                          >
+                            {isSelected ? "البنك المختار" : "اختيار"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600">
+                          المستفيد: <strong>{bank.accountHolder}</strong>
+                        </p>
+                        <p className="text-xs text-slate-600 tabular-nums">
+                          رقم الحساب: <strong>{bank.accountNumber}</strong>
+                        </p>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+                          <span
+                            dir="ltr"
+                            className="text-xs font-semibold text-[#111827] tabular-nums truncate"
+                          >
+                            {bank.iban}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              setSelectedBankId(bank.id);
+                              handleCopyText(bank.id, bank.iban);
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-[#1B5DA6] hover:bg-[#EFF6FF]"
+                          >
+                            {copiedIbanId === bank.id ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-600" />
+                                <span className="text-emerald-700">تم النسخ</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                <span>نسخ الآيبان</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-3 text-xs text-slate-600 tabular-nums">
+                  {settings.bankName} — {settings.accountHolder} — الآيبان:{" "}
+                  {settings.iban}
+                </p>
+              )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -675,6 +802,77 @@ function ParentPortalInner() {
               </button>
             </form>
           )}
+
+          {/* Installment Requests Status & Payment History */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-3">
+              <h3 className="text-sm font-bold text-[#0A192F] border-b border-slate-200 pb-2.5">
+                طلبات الأقساط المرسلة ({myInstallmentRequests.length})
+              </h3>
+              {myInstallmentRequests.length === 0 ? (
+                <p className="py-4 text-xs text-slate-500">
+                  لا توجد طلبات أقساط مرفوعة حالياً.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {myInstallmentRequests.map((req) => (
+                    <div key={req.id} className="py-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#0A192F] tabular-nums">
+                          {req.amount.toLocaleString("en-US")} ر.س
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            req.status === "approved"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : req.status === "rejected"
+                              ? "bg-red-50 text-red-700"
+                              : "bg-amber-50 text-amber-700"
+                          }`}
+                        >
+                          {req.status === "approved"
+                            ? "معتمد"
+                            : req.status === "rejected"
+                            ? "مرفوض"
+                            : "قيد المراجعة"}
+                        </span>
+                      </div>
+                      <p className="text-slate-600">{req.note}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-3">
+              <h3 className="text-sm font-bold text-[#0A192F] border-b border-slate-200 pb-2.5">
+                سجل الدفعات المعتمدة ({activeSubscription.paymentHistory.length})
+              </h3>
+              {activeSubscription.paymentHistory.length === 0 ? (
+                <p className="py-4 text-xs text-slate-500">
+                  لا توجد دفعات معتمدة مسجلة حتى الآن.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {activeSubscription.paymentHistory.map((pay) => (
+                    <div key={pay.id} className="py-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#1B5DA6] tabular-nums">
+                          {pay.amount.toLocaleString("en-US")} ر.س
+                        </span>
+                        <span className="text-slate-500 tabular-nums">
+                          {pay.date}
+                        </span>
+                      </div>
+                      <p className="text-slate-600">
+                        {pay.note} • بواسطة: {pay.recordedBy}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
