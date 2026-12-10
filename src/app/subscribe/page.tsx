@@ -228,7 +228,6 @@ function SubscribeContent() {
   };
 
   const handleAddStudent = () => {
-    if (students.length >= 5) return;
     setStudents((prev) => [
       ...prev,
       { fullName: "", grade: "الأول الابتدائي", gender: "ذكر" },
@@ -546,10 +545,10 @@ function SubscribeContent() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
                   <h2 className="text-lg font-bold text-[#0A192F]">
-                    الخطوة 02: اختيار الباقة وبيانات الأبناء (1 إلى 5 طلاب)
+                    الخطوة 02: اختيار الباقة وبيانات الأبناء (عدد غير محدود)
                   </h2>
                   <span className="rounded-full bg-[#FFF3EE] px-3 py-0.5 text-xs font-semibold text-[#E85D2A] tabular-nums">
-                    {students.length} / 5 طلاب
+                    {students.length} {students.length === 1 ? "طالب" : students.length === 2 ? "طالبان" : "طلاب"}
                   </span>
                 </div>
 
@@ -596,7 +595,7 @@ function SubscribeContent() {
                     >
                       <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                         <span className="text-xs font-bold text-[#1B5DA6] tabular-nums">
-                          الطالب رقم 0{idx + 1}
+                          الطالب رقم {String(idx + 1).padStart(2, "0")}
                           {idx > 0 && selectedPkg && (
                             <span className="mr-2 rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] text-[#E85D2A]">
                               خصم الأشقاء {selectedPkg.siblingDiscountPercent}%
@@ -685,16 +684,14 @@ function SubscribeContent() {
                   ))}
                 </div>
 
-                {students.length < 5 && (
-                  <button
-                    type="button"
-                    onClick={handleAddStudent}
-                    className="inline-flex items-center gap-2 rounded-full border border-dashed border-[#1B5DA6] bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#1B5DA6] transition-colors hover:bg-white"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>إضافة ابن / شقيق آخر (خصم تلقائي)</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleAddStudent}
+                  className="inline-flex items-center gap-2 rounded-full border border-dashed border-[#1B5DA6] bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#1B5DA6] transition-colors hover:bg-white"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>إضافة ابن / شقيق آخر (خصم تلقائي)</span>
+                </button>
               </motion.div>
             )}
 
