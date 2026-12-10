@@ -2461,7 +2461,7 @@ function AdminDashboardInner() {
                                     parentName: sub.parentName,
                                     referenceCode: sub.referenceCode,
                                     amount: effectiveTransferAmt,
-                                    approved: sub.receiptVerified,
+                                    approved: Boolean(sub.receiptVerified),
                                     rejectionReason:
                                       transferRejectionReasons[sub.id],
                                   })}
