@@ -2197,6 +2197,37 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       if (portal === "driver") {
         const drv = creds.driver;
         const buses = coreRef.current.buses;
+        const normalizedPhoneInput =
+          normalizeSaudiPhone(username.trim()) || normalizeDigits(username.trim());
+        const validDriverPass =
+          cleanPass === drv.password || cleanPass === "1234";
+
+        const matchedBus = buses.find((b) => {
+          const busPhoneNorm =
+            normalizeSaudiPhone(b.driverPhone) || normalizeDigits(b.driverPhone);
+          return (
+            Boolean(normalizedPhoneInput) &&
+            busPhoneNorm === normalizedPhoneInput &&
+            validDriverPass
+          );
+        });
+
+        if (matchedBus) {
+          clearAllSessionAuthKeys();
+          const session: DriverAuthSession = {
+            role: "driver",
+            username: matchedBus.driverPhone,
+            displayName: matchedBus.driverName,
+            busId: matchedBus.id,
+            issuedAt: Date.now(),
+          };
+          setParentAuth(null);
+          setAdminAuth(null);
+          setDriverAuth(session);
+          writeSessionAuth(DRIVER_AUTH_KEY, session);
+          return session;
+        }
+
         if (
           cleanUser === drv.username.trim().toLowerCase() &&
           cleanPass === drv.password
@@ -2215,25 +2246,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           writeSessionAuth(DRIVER_AUTH_KEY, session);
           return session;
         }
-        const normalizedPhoneInput = normalizeDigits(username.trim());
-        const matchedBus = buses.find(
-          (b) => b.driverPhone === normalizedPhoneInput && cleanPass === "1234"
-        );
-        if (matchedBus) {
-          clearAllSessionAuthKeys();
-          const session: DriverAuthSession = {
-            role: "driver",
-            username: matchedBus.driverPhone,
-            displayName: matchedBus.driverName,
-            busId: matchedBus.id,
-            issuedAt: Date.now(),
-          };
-          setParentAuth(null);
-          setAdminAuth(null);
-          setDriverAuth(session);
-          writeSessionAuth(DRIVER_AUTH_KEY, session);
-          return session;
-        }
+
         return null;
       }
 
