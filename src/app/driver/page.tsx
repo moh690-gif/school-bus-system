@@ -6,11 +6,15 @@ import {
   ArrowLeft,
   BellRing,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   Lock,
   LogOut,
   MapPin,
   Phone,
+  RotateCcw,
   Search,
   X,
 } from "lucide-react";
@@ -18,6 +22,7 @@ import { useSchoolBus } from "@/context/SchoolBusContext";
 import { AbsenceType, DriverBoardingStatus } from "@/types/transport";
 import { sanitizeText } from "@/lib/security";
 import { matchesSearchTokens } from "@/lib/textSearch";
+import { getRiyadhDateISO } from "@/lib/dateTime";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PortalLoginModal } from "@/components/PortalLoginModal";
 
@@ -80,6 +85,7 @@ function DriverFieldInner() {
   const [quickLoginModalOpen, setQuickLoginModalOpen] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFeedback, setStatusFeedback] = useState("");
+  const [showDeliveredList, setShowDeliveredList] = useState(false);
   const [doorPreview, setDoorPreview] = useState<{
     studentName: string;
     neighborhood: string;
@@ -88,8 +94,8 @@ function DriverFieldInner() {
   } | null>(null);
 
   const isDriverAuthorized = driverAuth?.role === "driver";
-
   const selectedBus = buses.find((b) => b.id === selectedBusId) ?? buses[0];
+  const todayISO = getRiyadhDateISO();
 
   const busRoster = useMemo(
     () =>
@@ -98,19 +104,57 @@ function DriverFieldInner() {
         .flatMap((sub) =>
           sub.students
             .filter((st) => st.busId === selectedBus?.id)
-            .map((st) => ({ sub, st }))
+            .map((st) => {
+              const isTodayAbsent =
+                st.dailyAbsence !== "none" &&
+                (!st.absenceDate || st.absenceDate === todayISO);
+
+              const effectiveAbsence: AbsenceType = isTodayAbsent
+                ? st.dailyAbsence
+                : "none";
+
+              const updatedToday = Boolean(
+                st.driverUpdatedAt && st.driverUpdatedAt.includes(todayISO)
+              );
+
+              const effectiveStatus: DriverBoardingStatus =
+                st.driverStatus === "delivered_home" && !updatedToday
+                  ? "waiting"
+                  : st.driverStatus;
+
+              return {
+                sub,
+                st,
+                effectiveAbsence,
+                effectiveStatus,
+                isDeliveredToday:
+                  effectiveAbsence === "none" &&
+                  effectiveStatus === "delivered_home" &&
+                  updatedToday,
+              };
+            })
         ),
-    [subscriptions, selectedBus?.id]
+    [subscriptions, selectedBus?.id, todayISO]
   );
 
-  const filteredRoster = useMemo(() => {
+  const activeRoster = useMemo(
+    () => busRoster.filter((item) => !item.isDeliveredToday),
+    [busRoster]
+  );
+
+  const deliveredTodayRoster = useMemo(
+    () => busRoster.filter((item) => item.isDeliveredToday),
+    [busRoster]
+  );
+
+  const filteredActiveRoster = useMemo(() => {
     const q = searchQuery.trim();
-    if (!q) return busRoster;
-    return busRoster.filter(({ sub, st }) => {
-      const isAbsent = st.dailyAbsence !== "none";
+    if (!q) return activeRoster;
+    return activeRoster.filter(({ sub, st, effectiveAbsence, effectiveStatus }) => {
+      const isAbsent = effectiveAbsence !== "none";
       const presenceKeywords = isAbsent
-        ? `غائب غياب ${ABSENCE_TEXT[st.dailyAbsence]}`
-        : `حاضر مداوم متواجد ${STATUS_LABEL_MAP[st.driverStatus]}`;
+        ? `غائب غياب ${ABSENCE_TEXT[effectiveAbsence]}`
+        : `حاضر مداوم متواجد ${STATUS_LABEL_MAP[effectiveStatus]}`;
       return matchesSearchTokens(q, [
         st.fullName,
         st.grade,
@@ -122,7 +166,7 @@ function DriverFieldInner() {
         presenceKeywords,
       ]);
     });
-  }, [busRoster, searchQuery]);
+  }, [activeRoster, searchQuery]);
 
   if (!isHydrated) {
     return (
@@ -222,21 +266,39 @@ function DriverFieldInner() {
   }
 
   const absentCount = busRoster.filter(
-    (item) => item.st.dailyAbsence !== "none"
+    (item) => item.effectiveAbsence !== "none"
   ).length;
   const presentCount = busRoster.length - absentCount;
-  const deliveredHomeCount = busRoster.filter(
-    (item) =>
-      item.st.dailyAbsence === "none" &&
-      item.st.driverStatus === "delivered_home"
-  ).length;
+  const deliveredHomeCount = deliveredTodayRoster.length;
+
+  const handleStageUpdate = (
+    subId: string,
+    parentName: string,
+    studentId: string,
+    studentName: string,
+    nextStatus: DriverBoardingStatus
+  ) => {
+    const timePart = formatNowArabic().split(" ").pop() || "";
+    const stampedTime = `${todayISO} ${timePart}`.trim();
+    updateDriverStudentStatus(subId, studentId, nextStatus, {
+      updatedAt: stampedTime,
+      busNumber: selectedBus?.busNumber,
+      driverName: selectedBus?.driverName,
+    });
+    setStatusFeedback(
+      nextStatus === "delivered_home"
+        ? `تم توصيل (${studentName}) للبيت وإخفاؤه من قائمة اليوم — سيعود تلقائياً غداً.`
+        : `تم تحديث حالة (${studentName}) إلى: ${STATUS_LABEL_MAP[nextStatus]} (${parentName})`
+    );
+    setTimeout(() => setStatusFeedback(""), 4500);
+  };
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 sm:flex-row sm:items-end">
         <div>
           <span className="inline-block rounded-full bg-[#EFF6FF] px-3 py-0.5 text-xs font-semibold text-[#1B5DA6]">
-            واجهة التشغيل الميداني للسائق — CDS
+            واجهة التشغيل الميداني للسائق — CDS ({todayISO})
           </span>
           <h1 className="mt-2 text-2xl font-bold text-[#0A192F] sm:text-3xl">
             قائمة طلاب الرحلة اليومية
@@ -293,7 +355,7 @@ function DriverFieldInner() {
         </div>
         <div className="p-4">
           <p className="text-xs text-slate-500">تم التوصيل للبيت</p>
-          <p className="mt-1 text-xl font-bold text-[#0A192F] tabular-nums">
+          <p className="mt-1 text-xl font-bold text-emerald-700 tabular-nums">
             {deliveredHomeCount}/{presentCount}
           </p>
         </div>
@@ -313,7 +375,7 @@ function DriverFieldInner() {
         {searchQuery && (
           <div className="absolute left-3.5 top-1/2 flex -translate-y-1/2 items-center gap-2">
             <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6] tabular-nums">
-              {filteredRoster.length}/{busRoster.length}
+              {filteredActiveRoster.length}/{activeRoster.length}
             </span>
             <button
               type="button"
@@ -338,7 +400,17 @@ function DriverFieldInner() {
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           لا يوجد طلاب مخصصون لهذه الحافلة اليوم.
         </div>
-      ) : filteredRoster.length === 0 ? (
+      ) : activeRoster.length === 0 ? (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-8 text-center space-y-2">
+          <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-600" />
+          <p className="text-base font-extrabold text-emerald-950">
+            اكتملت رحلة اليوم! تم توصيل جميع الطلاب الحاضرين للبيت.
+          </p>
+          <p className="text-xs text-emerald-800">
+            ستعود القائمة كاملة تلقائياً في صباح اليوم التالي ({todayISO}).
+          </p>
+        </div>
+      ) : filteredActiveRoster.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-3">
           <p className="text-sm font-semibold text-slate-600">
             لا توجد نتائج مطابقة للبحث «{searchQuery.trim()}» في قائمة ركاب هذه الحافلة.
@@ -349,177 +421,242 @@ function DriverFieldInner() {
             className="inline-flex items-center gap-1.5 rounded-full border border-[#1B5DA6] px-4 py-2 text-xs font-bold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
-            <span>عرض جميع الركاب ({busRoster.length})</span>
+            <span>عرض جميع المتبقين ({activeRoster.length})</span>
           </button>
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredRoster.map(({ sub, st }) => {
-            const isAbsent = st.dailyAbsence !== "none";
-            const mapsUrl = `https://www.google.com/maps?q=${sub.lat},${sub.lng}`;
+          {filteredActiveRoster.map(
+            ({ sub, st, effectiveAbsence, effectiveStatus }) => {
+              const isAbsent = effectiveAbsence !== "none";
+              const mapsUrl = `https://www.google.com/maps?q=${sub.lat},${sub.lng}`;
 
-            if (isAbsent) {
+              if (isAbsent) {
+                return (
+                  <div
+                    key={st.id}
+                    className="rounded-2xl border-2 border-red-300 bg-red-50 p-5 sm:p-6"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
+                        <div>
+                          <span className="inline-block rounded-full bg-red-700 px-3 py-0.5 text-xs font-bold text-white">
+                            غائب اليوم - لا تمر عليه ({ABSENCE_TEXT[effectiveAbsence]})
+                          </span>
+                          <h2 className="mt-2 text-lg font-bold text-red-950">
+                            {st.fullName}
+                          </h2>
+                          <p className="mt-0.5 text-xs text-red-800">
+                            {sub.neighborhood} • {st.grade} • ولي الأمر:{" "}
+                            {sub.parentName}
+                          </p>
+                        </div>
+                      </div>
+
+                      <a
+                        href={`tel:${sub.primaryPhone}`}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-800 hover:bg-red-100"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        <span>اتصال بولي الأمر</span>
+                      </a>
+                    </div>
+                  </div>
+                );
+              }
+
+              const currentStageIndex = TRIP_STAGE_STEPS.findIndex(
+                (s) => s.status === effectiveStatus
+              );
+
               return (
                 <div
                   key={st.id}
-                  className="rounded-2xl border-2 border-red-300 bg-red-50 p-5 sm:p-6"
+                  className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 shadow-xs"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
-                      <div>
-                        <span className="inline-block rounded-full bg-red-700 px-3 py-0.5 text-xs font-bold text-white">
-                          غائب اليوم - لا تمر عليه ({ABSENCE_TEXT[st.dailyAbsence]})
-                        </span>
-                        <h2 className="mt-2 text-lg font-bold text-red-950">
+                  <div className="flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-lg font-bold text-[#0A192F]">
                           {st.fullName}
                         </h2>
-                        <p className="mt-0.5 text-xs text-red-800">
-                          {sub.neighborhood} • {st.grade} • ولي الأمر:{" "}
-                          {sub.parentName}
-                        </p>
+                        <span
+                          className={`rounded-full px-3 py-0.5 text-[11px] font-semibold ${
+                            effectiveStatus === "waiting"
+                              ? "bg-slate-100 text-slate-700"
+                              : "bg-[#EFF6FF] text-[#1B5DA6]"
+                          }`}
+                        >
+                          {STATUS_LABEL_MAP[effectiveStatus]}
+                          {st.driverUpdatedAt && effectiveStatus !== "waiting"
+                            ? ` (${st.driverUpdatedAt})`
+                            : ""}
+                        </span>
+
+                        {st.unabsentNoticeAt && (
+                          <span className="rounded-full bg-[#FFF3EE] border border-[#E85D2A]/40 px-3 py-0.5 text-[11px] font-bold text-[#E85D2A]">
+                            تحديث مباشر: ألغى ولي الأمر الغياب — الطالب مداوم (
+                            {st.unabsentNoticeAt})
+                          </span>
+                        )}
                       </div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {sub.neighborhood} • {st.grade} • ولي الأمر:{" "}
+                        {sub.parentName}
+                      </p>
+                      {sub.addressNotes && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          وصف البوابة: {sub.addressNotes}
+                        </p>
+                      )}
                     </div>
+                  </div>
+
+                  {/* Location, Door Preview & Call */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
+                    >
+                      <MapPin className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                      <span>فتح الموقع في Google Maps</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDoorPreview({
+                          studentName: st.fullName,
+                          neighborhood: sub.neighborhood,
+                          notes: sub.addressNotes,
+                          url: sub.doorImageUrl,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#E85D2A]"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-[#E85D2A]" />
+                      <span>معاينة صورة باب البيت</span>
+                    </button>
 
                     <a
                       href={`tel:${sub.primaryPhone}`}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-800 hover:bg-red-100"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
                     >
-                      <Phone className="h-3.5 w-3.5" />
-                      <span>اتصال بولي الأمر</span>
+                      <Phone className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                      <span>اتصال</span>
                     </a>
+                  </div>
+
+                  {/* 4 Trip Stages */}
+                  <div className="border-t border-slate-100 pt-3">
+                    <p className="mb-2 text-[11px] font-bold text-slate-500">
+                      تحديث حالة الرحلة اليومية (عند اختيار «تم التوصيل للبيت» يُنقل لقائمة الموصّلين اليوم ويعود غداً):
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {TRIP_STAGE_STEPS.map((stage, idx) => {
+                        const isCurrent = effectiveStatus === stage.status;
+                        const isCompleted = currentStageIndex >= idx;
+                        return (
+                          <button
+                            key={stage.status}
+                            type="button"
+                            onClick={() => {
+                              const nextStatus = isCurrent
+                                ? "waiting"
+                                : stage.status;
+                              handleStageUpdate(
+                                sub.id,
+                                sub.parentName,
+                                st.id,
+                                st.fullName,
+                                nextStatus
+                              );
+                            }}
+                            className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
+                              isCurrent
+                                ? "border-[#E85D2A] bg-[#E85D2A] text-white"
+                                : isCompleted
+                                ? "border-[#1B5DA6] bg-[#EFF6FF] text-[#1B5DA6]"
+                                : "border-slate-200 bg-[#F8FAFC] text-slate-700 hover:border-[#1B5DA6]"
+                            }`}
+                          >
+                            <Check className="h-3.5 w-3.5 shrink-0" />
+                            <span>{stage.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               );
             }
+          )}
+        </div>
+      )}
 
-            const currentStageIndex = TRIP_STAGE_STEPS.findIndex(
-              (s) => s.status === st.driverStatus
-            );
+      {/* Delivered Home Today (Collapsible Archive for Accidental Undo) */}
+      {deliveredTodayRoster.length > 0 && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 sm:p-5 space-y-3">
+          <button
+            type="button"
+            onClick={() => setShowDeliveredList((prev) => !prev)}
+            className="flex w-full items-center justify-between text-right"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+              <span className="text-xs sm:text-sm font-extrabold text-emerald-950">
+                تم توصيلهم للبيت اليوم ({deliveredTodayRoster.length}) — يعودون تلقائياً غداً
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800">
+              <span>{showDeliveredList ? "إخفاء" : "عرض / تراجع"}</span>
+              {showDeliveredList ? (
+                <ChevronUp className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </span>
+          </button>
 
-            return (
-              <div
-                key={st.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 shadow-xs"
-              >
-                <div className="flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
+          {showDeliveredList && (
+            <div className="divide-y divide-emerald-200/70 border-t border-emerald-200/70 pt-2">
+              {deliveredTodayRoster.map(({ sub, st }) => (
+                <div
+                  key={st.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                >
                   <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-bold text-[#0A192F]">
-                        {st.fullName}
-                      </h2>
-                      <span
-                        className={`rounded-full px-3 py-0.5 text-[11px] font-semibold ${
-                          st.driverStatus === "delivered_home"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : st.driverStatus === "waiting"
-                            ? "bg-slate-100 text-slate-700"
-                            : "bg-[#EFF6FF] text-[#1B5DA6]"
-                        }`}
-                      >
-                        {STATUS_LABEL_MAP[st.driverStatus]}
-                        {st.driverUpdatedAt ? ` (${st.driverUpdatedAt})` : ""}
-                      </span>
-
-                      {st.unabsentNoticeAt && (
-                        <span className="rounded-full bg-[#FFF3EE] border border-[#E85D2A]/40 px-3 py-0.5 text-[11px] font-bold text-[#E85D2A]">
-                          تحديث مباشر: ألغى ولي الأمر الغياب — الطالب مداوم ({st.unabsentNoticeAt})
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 text-xs text-slate-600">
-                      {sub.neighborhood} • {st.grade} • ولي الأمر:{" "}
-                      {sub.parentName}
-                    </p>
-                    {sub.addressNotes && (
-                      <p className="mt-1 text-xs text-slate-500">
-                        وصف البوابة: {sub.addressNotes}
-                      </p>
-                    )}
+                    <span className="font-bold text-emerald-950">
+                      {st.fullName}
+                    </span>
+                    <span className="text-emerald-800">
+                      {" "}
+                      • {sub.neighborhood} • {st.driverUpdatedAt || ""}
+                    </span>
                   </div>
-                </div>
-
-                {/* Location, Door Preview & Call */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={mapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
-                  >
-                    <MapPin className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                    <span>فتح الموقع في Google Maps</span>
-                  </a>
-
                   <button
                     type="button"
                     onClick={() =>
-                      setDoorPreview({
-                        studentName: st.fullName,
-                        neighborhood: sub.neighborhood,
-                        notes: sub.addressNotes,
-                        url: sub.doorImageUrl,
-                      })
+                      handleStageUpdate(
+                        sub.id,
+                        sub.parentName,
+                        st.id,
+                        st.fullName,
+                        "departed_school"
+                      )
                     }
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#E85D2A]"
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-white px-3 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
                   >
-                    <Eye className="h-3.5 w-3.5 text-[#E85D2A]" />
-                    <span>معاينة صورة باب البيت</span>
+                    <RotateCcw className="h-3 w-3" />
+                    <span>تراجع وإرجاع للقائمة</span>
                   </button>
-
-                  <a
-                    href={`tel:${sub.primaryPhone}`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
-                  >
-                    <Phone className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                    <span>اتصال</span>
-                  </a>
                 </div>
-
-                {/* 4 Trip Stages */}
-                <div className="border-t border-slate-100 pt-3">
-                  <p className="mb-2 text-[11px] font-bold text-slate-500">
-                    تحديث حالة الرحلة اليومية (يرسل إشعاراً فورياً لولي الأمر):
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {TRIP_STAGE_STEPS.map((stage, idx) => {
-                      const isCurrent = st.driverStatus === stage.status;
-                      const isCompleted = currentStageIndex >= idx;
-                      return (
-                        <button
-                          key={stage.status}
-                          type="button"
-                          onClick={() => {
-                            const nextStatus = isCurrent ? "waiting" : stage.status;
-                            const stamp = formatNowArabic();
-                            updateDriverStudentStatus(
-                              sub.id,
-                              st.id,
-                              nextStatus
-                            );
-                            setStatusFeedback(
-                              `تم تحديث حالة (${st.fullName}) إلى: ${STATUS_LABEL_MAP[nextStatus]} (${sub.parentName}) — ${stamp}`
-                            );
-                            setTimeout(() => setStatusFeedback(""), 4500);
-                          }}
-                          className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
-                            isCurrent
-                              ? "border-[#E85D2A] bg-[#E85D2A] text-white"
-                              : isCompleted
-                              ? "border-[#1B5DA6] bg-[#EFF6FF] text-[#1B5DA6]"
-                              : "border-slate-200 bg-[#F8FAFC] text-slate-700 hover:border-[#1B5DA6]"
-                          }`}
-                        >
-                          <Check className="h-3.5 w-3.5 shrink-0" />
-                          <span>{stage.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+              ))}
+            </div>
+          )}
         </div>
       )}
 
