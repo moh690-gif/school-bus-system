@@ -315,15 +315,15 @@ function ParentPortalInner() {
     const exactDate = getRiyadhDateISO();
     const exactTime = formatRiyadhTime();
     const bankLabel = chosenBank?.bankName || settings.bankName;
+    const userNote = sanitizeText(installmentNote, 120);
 
     submitInstallmentRequest({
       subscriptionId: activeSubscription.id,
       amount: amt,
       receiptImageUrl: installmentReceiptUrl,
-      bankName: bankLabel,
-      note:
-        sanitizeText(installmentNote, 140) ||
-        `سداد قسط (${bankLabel} — ${exactDate} الساعة ${exactTime})`,
+      note: userNote
+        ? `بنك: ${bankLabel} — ${userNote} (${exactDate} | ${exactTime})`
+        : `سداد قسط — بنك: ${bankLabel} (${exactDate} | ${exactTime})`,
     });
 
     setInstallmentAmount("");
