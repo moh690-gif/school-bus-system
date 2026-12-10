@@ -534,28 +534,41 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
   const migratedLegacySubsRef = useRef(false);
   const auto27thProcessedRef = useRef(false);
 
-  const enforceSessionFreshness = useCallback(
-    (updatedAt?: number) => {
-      if (!updatedAt || updatedAt <= 0) return;
+  const enforceSessionFreshness = useCallback((updatedAt?: number) => {
+    if (!updatedAt || updatedAt <= 0) return;
 
-      setAdminAuth((prev) => {
-        if (prev && prev.issuedAt < updatedAt) {
-          writeSessionAuth(ADMIN_AUTH_KEY, null);
-          return null;
-        }
-        return prev;
-      });
+    setAdminAuth((prev) => {
+      if (prev && prev.issuedAt < updatedAt) {
+        writeSessionAuth(ADMIN_AUTH_KEY, null);
+        return null;
+      }
+      return prev;
+    });
 
-      setDriverAuth((prev) => {
-        if (prev && prev.issuedAt < updatedAt) {
-          writeSessionAuth(DRIVER_AUTH_KEY, null);
-          return null;
-        }
-        return prev;
-      });
-    },
-    []
-  );
+    setDriverAuth((prev) => {
+      if (prev && prev.issuedAt < updatedAt) {
+        writeSessionAuth(DRIVER_AUTH_KEY, null);
+        return null;
+      }
+      return prev;
+    });
+  }, []);
+
+  useEffect(() => {
+    enforceSessionFreshness(coreState.staffCredentials?.passwordUpdatedAt);
+  }, [
+    coreState.staffCredentials?.passwordUpdatedAt,
+    adminAuth,
+    driverAuth,
+    enforceSessionFreshness,
+  ]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      enforceSessionFreshness(coreRef.current.staffCredentials?.passwordUpdatedAt);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [enforceSessionFreshness]);
 
   useEffect(() => {
     try {
@@ -2301,9 +2314,33 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         },
       }));
 
-      enforceSessionFreshness(updatedAt);
+      setAdminAuth((prev) => {
+        if (!prev) return prev;
+        const keptSession: AdminAuthSession = {
+          ...prev,
+          username:
+            (target === "generalManager" && prev.role === "general_manager") ||
+            (target === "accountant" && prev.role === "accountant")
+              ? cleanUser || prev.username
+              : prev.username,
+          issuedAt: updatedAt + 1,
+        };
+        writeSessionAuth(ADMIN_AUTH_KEY, keptSession);
+        return keptSession;
+      });
+
+      setDriverAuth((prev) => {
+        if (!prev) return prev;
+        const keptSession: DriverAuthSession = {
+          ...prev,
+          username: target === "driver" ? cleanUser || prev.username : prev.username,
+          issuedAt: updatedAt + 1,
+        };
+        writeSessionAuth(DRIVER_AUTH_KEY, keptSession);
+        return keptSession;
+      });
     },
-    [commitCoreUpdate, enforceSessionFreshness]
+    [commitCoreUpdate]
   );
 
   const updateParentCredentials = useCallback(
