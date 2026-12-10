@@ -392,27 +392,21 @@ function normalizeCoreState(
   parsed: Partial<CoreConfigState> | null | undefined
 ): CoreConfigState {
   if (!parsed || typeof parsed !== "object") return getDefaultCoreState();
-  const rawSite = parsed.siteContent
-    ? {
-        ...INITIAL_SITE_CONTENT,
-        ...parsed.siteContent,
-        servicePillars: parsed.siteContent.servicePillars?.length
-          ? parsed.siteContent.servicePillars
-          : INITIAL_SITE_CONTENT.servicePillars,
-      }
-    : INITIAL_SITE_CONTENT;
+
   const siteContent: SiteContentConfig = {
-    ...rawSite,
-    ctaBackgroundImage: migrateLegacyImagePath(rawSite.ctaBackgroundImage),
-    heroSlides: (rawSite.heroSlides ?? INITIAL_SITE_CONTENT.heroSlides).map((s) => ({
+    ...INITIAL_SITE_CONTENT,
+    ctaBackgroundImage: migrateLegacyImagePath(
+      INITIAL_SITE_CONTENT.ctaBackgroundImage
+    ),
+    heroSlides: INITIAL_SITE_CONTENT.heroSlides.map((s) => ({
       ...s,
       image: migrateLegacyImagePath(s.image),
     })),
-    photoCards: (rawSite.photoCards ?? INITIAL_SITE_CONTENT.photoCards).map((c) => ({
+    photoCards: INITIAL_SITE_CONTENT.photoCards.map((c) => ({
       ...c,
       image: migrateLegacyImagePath(c.image),
     })),
-    servicePillars: (rawSite.servicePillars ?? []).map((p) => ({
+    servicePillars: INITIAL_SITE_CONTENT.servicePillars.map((p) => ({
       ...p,
       image: migrateLegacyImagePath(p.image),
     })),
