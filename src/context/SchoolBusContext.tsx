@@ -1756,7 +1756,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         const notif: ParentNotification = {
           id: `notif-drv-${Date.now()}-${studentId}`,
           subscriptionId: target.id,
-          type: "trip",
+          type: "location",
           title: `تحديث رحلة الطالب: ${targetStudent.fullName}`,
           message: `${statusText}${
             meta.busNumber ? ` — الحافلة ${meta.busNumber}` : ""
