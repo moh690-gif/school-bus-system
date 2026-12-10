@@ -3,9 +3,15 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, Lock, X } from "lucide-react";
+import {
+  ArrowLeft,
+  HelpCircle,
+  Lock,
+  MessageCircle,
+  X,
+} from "lucide-react";
 import { useSchoolBus } from "@/context/SchoolBusContext";
-import { sanitizeText } from "@/lib/security";
+import { normalizeSaudiPhone, sanitizeText } from "@/lib/security";
 
 export type PortalTab = "parent" | "admin" | "driver";
 
@@ -53,6 +59,15 @@ const PORTAL_CONFIG: Record<
   },
 };
 
+function toAdminWhatsappIntl(raw?: string): string {
+  const digits = (raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("05") && digits.length === 10) {
+    return `966${digits.slice(1)}`;
+  }
+  return digits;
+}
+
 export function PortalLoginModal({
   open,
   onClose,
@@ -61,12 +76,18 @@ export function PortalLoginModal({
   redirectOnSuccess = true,
 }: PortalLoginModalProps) {
   const router = useRouter();
-  const { authenticateParent, loginStaff } = useSchoolBus();
+  const { authenticateParent, loginStaff, subscriptions, settings } =
+    useSchoolBus();
 
   const [activeTab, setActiveTab] = useState<PortalTab>(defaultPortal);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+
+  // Forgot password state
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [recoveryIdentifier, setRecoveryIdentifier] = useState("");
+  const [recoveryFeedback, setRecoveryFeedback] = useState("");
 
   useEffect(() => {
     if (open) {
@@ -74,12 +95,57 @@ export function PortalLoginModal({
       setErrorMsg("");
       setUsername("");
       setPassword("");
+      setForgotOpen(false);
+      setRecoveryIdentifier("");
+      setRecoveryFeedback("");
     }
   }, [open, defaultPortal]);
 
   if (!open) return null;
 
   const currentConfig = PORTAL_CONFIG[activeTab];
+  const adminWhatsappIntl = toAdminWhatsappIntl(settings.whatsappNumber);
+
+  const handleForgotSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecoveryFeedback("");
+    const cleanId = sanitizeText(recoveryIdentifier, 80).trim();
+    if (!cleanId) {
+      setRecoveryFeedback("يرجى إدخال رقم الجوال أو اسم المستخدم.");
+      return;
+    }
+
+    const normalizedInputPhone = normalizeSaudiPhone(cleanId);
+    const matchedSub = subscriptions.find(
+      (s) =>
+        s.primaryPhone === cleanId ||
+        (normalizedInputPhone &&
+          normalizeSaudiPhone(s.primaryPhone) === normalizedInputPhone) ||
+        (s.username && s.username.toLowerCase() === cleanId.toLowerCase()) ||
+        (s.referenceCode &&
+          s.referenceCode.toLowerCase() === cleanId.toLowerCase())
+    );
+
+    if (matchedSub) {
+      setRecoveryFeedback(
+        `تم العثور على الحساب (${matchedSub.parentName} — ${matchedSub.referenceCode}). كلمة المرور الحالية هي: ${
+          matchedSub.password || "1234"
+        }، ويمكنك أيضاً التواصل مع الإدارة عبر الواتساب لتأكيدها.`
+      );
+    } else {
+      setRecoveryFeedback(
+        "تم تجهيز طلب استعادة كلمة السر للإدارة. اضغط على زر «تواصل مع الإدارة عبر الواتساب» لإرسال طلبك فوراً."
+      );
+    }
+  };
+
+  const whatsappRecoveryUrl = adminWhatsappIntl
+    ? `https://wa.me/${adminWhatsappIntl}?text=${encodeURIComponent(
+        `السلام عليكم، أرجو مساعدتي في استعادة كلمة السر لحسابي في منظومة النقل المدرسي (البوابة: ${currentConfig.label}، الجوال/المستخدم: ${
+          sanitizeText(recoveryIdentifier || username, 80) || "غير محدد"
+        })`
+      )}`
+    : "";
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,7 +157,6 @@ export function PortalLoginModal({
       return;
     }
 
-    // 1. If locked to a specific portal (e.g., directly inside /admin, /parent, or /driver)
     if (lockedPortal) {
       if (activeTab === "parent") {
         const sub = authenticateParent(cleanUser, password);
@@ -129,8 +194,6 @@ export function PortalLoginModal({
       }
     }
 
-    // 2. Smart auto-routing when opened from header or general pages:
-    // Check selected tab first, then automatically detect parent/admin/driver credentials
     if (activeTab === "parent") {
       const parentSub = authenticateParent(cleanUser, password);
       if (parentSub) {
@@ -163,7 +226,6 @@ export function PortalLoginModal({
         router.push("/admin");
         return;
       }
-      // If a parent accidentally entered their credentials on the Admin tab, route them safely to /parent
       const parentSub = authenticateParent(cleanUser, password);
       if (parentSub) {
         onClose();
@@ -216,7 +278,7 @@ export function PortalLoginModal({
                 <span>بوابة الدخول الموحدة — CDS</span>
               </div>
               <h2 className="mt-1.5 text-xl font-extrabold text-[#111827]">
-                {currentConfig.title}
+                {forgotOpen ? "استعادة كلمة السر" : currentConfig.title}
               </h2>
             </div>
 
@@ -230,80 +292,159 @@ export function PortalLoginModal({
             </button>
           </div>
 
-          {!lockedPortal && (
-            <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-full border border-slate-200 bg-[#F4F5F7] p-1">
-              {(["parent", "admin", "driver"] as PortalTab[]).map((tab) => {
-                const isSelected = activeTab === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(tab);
-                      setErrorMsg("");
-                    }}
-                    className={`rounded-full py-2 text-xs font-bold transition-colors ${
-                      isSelected
-                        ? "bg-[#1B5DA6] text-white shadow-xs"
-                        : "text-slate-600 hover:text-[#111827]"
-                    }`}
-                  >
-                    {PORTAL_CONFIG[tab].label}
-                  </button>
-                );
-              })}
+          {!forgotOpen ? (
+            <>
+              {!lockedPortal && (
+                <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-full border border-slate-200 bg-[#F4F5F7] p-1">
+                  {(["parent", "admin", "driver"] as PortalTab[]).map(
+                    (tab) => {
+                      const isSelected = activeTab === tab;
+                      return (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(tab);
+                            setErrorMsg("");
+                          }}
+                          className={`rounded-full py-2 text-xs font-bold transition-colors ${
+                            isSelected
+                              ? "bg-[#1B5DA6] text-white shadow-xs"
+                              : "text-slate-600 hover:text-[#111827]"
+                          }`}
+                        >
+                          {PORTAL_CONFIG[tab].label}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              )}
+
+              <p className="mt-4 text-xs leading-relaxed text-slate-600">
+                {currentConfig.subtitle}
+              </p>
+
+              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">
+                    اسم المستخدم / رقم الجوال
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    required
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder={currentConfig.userPlaceholder}
+                    className="mt-1.5 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-right text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      كلمة المرور
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotOpen(true);
+                        setRecoveryIdentifier(username);
+                        setRecoveryFeedback("");
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#E85D2A] hover:underline"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5" />
+                      <span>هل نسيت كلمة السر؟</span>
+                    </button>
+                  </div>
+                  <input
+                    type="password"
+                    dir="ltr"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="mt-1.5 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-right text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                  />
+                </div>
+
+                {errorMsg && (
+                  <p className="rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+                    {errorMsg}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-[#1B5DA6] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#111827]"
+                >
+                  <span>دخول إلى {currentConfig.label}</span>
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+              </form>
+            </>
+          ) : (
+            <div className="mt-5 space-y-4">
+              <p className="text-xs leading-relaxed text-slate-600">
+                أدخل رقم الجوال أو اسم المستخدم أو رقم الاشتراك لاسترجاع بيانات الدخول أو إرسال طلب استعادة مباشر للإدارة عبر الواتساب.
+              </p>
+
+              <form onSubmit={handleForgotSubmit} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">
+                    رقم الجوال أو اسم المستخدم أو المرجع
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    required
+                    value={recoveryIdentifier}
+                    onChange={(e) => setRecoveryIdentifier(e.target.value)}
+                    placeholder="05XXXXXXXX أو CDS-2026-..."
+                    className="mt-1.5 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-right text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                  />
+                </div>
+
+                {recoveryFeedback && (
+                  <p className="rounded-2xl border border-[#1B5DA6]/30 bg-[#EFF6FF] px-3.5 py-2.5 text-xs font-bold text-[#0A192F] tabular-nums">
+                    {recoveryFeedback}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full rounded-full bg-[#1B5DA6] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#111827]"
+                >
+                  تحقق من الحساب
+                </button>
+              </form>
+
+              {whatsappRecoveryUrl && (
+                <a
+                  href={whatsappRecoveryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>تواصل مع الإدارة عبر الواتساب</span>
+                </a>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotOpen(false);
+                  setRecoveryFeedback("");
+                }}
+                className="w-full rounded-full border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                العودة إلى تسجيل الدخول
+              </button>
             </div>
           )}
-
-          <p className="mt-4 text-xs leading-relaxed text-slate-600">
-            {currentConfig.subtitle}
-          </p>
-
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
-                اسم المستخدم / رقم الجوال
-              </label>
-              <input
-                type="text"
-                dir="ltr"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={currentConfig.userPlaceholder}
-                className="mt-1.5 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-right text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
-                كلمة المرور
-              </label>
-              <input
-                type="password"
-                dir="ltr"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••"
-                className="mt-1.5 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-right text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-              />
-            </div>
-
-            {errorMsg && (
-              <p className="rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
-                {errorMsg}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-[#1B5DA6] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#111827]"
-            >
-              <span>دخول إلى {currentConfig.label}</span>
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-          </form>
         </motion.div>
       </div>
     </AnimatePresence>
