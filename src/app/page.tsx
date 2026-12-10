@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -30,22 +30,48 @@ const CARD_BADGE_CLASSES = [
 export default function HomePage() {
   const { buses, packages, parentAuth, siteContent } = useSchoolBus();
 
-  const resolvedContent = siteContent ?? INITIAL_SITE_CONTENT;
-  const slides =
-    Array.isArray(resolvedContent.heroSlides) && resolvedContent.heroSlides.length > 0
-      ? resolvedContent.heroSlides
+  const resolvedContent = useMemo(
+    () => ({
+      ...INITIAL_SITE_CONTENT,
+      ...(siteContent ?? {}),
+    }),
+    [siteContent]
+  );
+
+  const slides = useMemo(() => {
+    const incoming = resolvedContent.heroSlides;
+    return Array.isArray(incoming) && incoming.length > 0
+      ? incoming
       : INITIAL_SITE_CONTENT.heroSlides;
+  }, [resolvedContent.heroSlides]);
 
-  const photoCards =
-    Array.isArray(resolvedContent.photoCards) && resolvedContent.photoCards.length > 0
+  const photoCards = useMemo(() => {
+    const incoming = Array.isArray(resolvedContent.photoCards)
       ? resolvedContent.photoCards
-      : INITIAL_SITE_CONTENT.photoCards;
+      : [];
+    const merged = [...incoming];
+    for (const fallbackCard of INITIAL_SITE_CONTENT.photoCards) {
+      if (merged.length >= 4) break;
+      if (!merged.some((item) => item.id === fallbackCard.id)) {
+        merged.push(fallbackCard);
+      }
+    }
+    return merged.slice(0, 4);
+  }, [resolvedContent.photoCards]);
 
-  const servicePillars =
-    Array.isArray(resolvedContent.servicePillars) &&
-    resolvedContent.servicePillars.length > 0
+  const servicePillars = useMemo(() => {
+    const incoming = Array.isArray(resolvedContent.servicePillars)
       ? resolvedContent.servicePillars
-      : INITIAL_SITE_CONTENT.servicePillars;
+      : [];
+    const merged = [...incoming];
+    for (const fallbackPillar of INITIAL_SITE_CONTENT.servicePillars) {
+      if (merged.length >= 4) break;
+      if (!merged.some((item) => item.id === fallbackPillar.id)) {
+        merged.push(fallbackPillar);
+      }
+    }
+    return merged.slice(0, 4);
+  }, [resolvedContent.servicePillars]);
 
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [activeCardIndex, setActiveCardIndex] = useState(0);
@@ -98,13 +124,8 @@ export default function HomePage() {
     ? Math.min(...packages.map((p) => p.monthlyPrice))
     : 320;
 
-  const leftPillars = servicePillars.slice(
-    0,
-    Math.ceil(servicePillars.length / 2)
-  );
-  const rightPillars = servicePillars.slice(
-    Math.ceil(servicePillars.length / 2)
-  );
+  const leftPillars = servicePillars.slice(0, 2);
+  const rightPillars = servicePillars.slice(2, 4);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8 space-y-16 md:space-y-24">
@@ -119,9 +140,9 @@ export default function HomePage() {
             transition={{ duration: 0.4 }}
           >
             <h1 className="text-4xl font-extrabold leading-[1.15] tracking-tight text-[#111827] sm:text-5xl lg:text-[3.5rem]">
-              {resolvedContent.heroTitleLine1 || INITIAL_SITE_CONTENT.heroTitleLine1}
+              {resolvedContent.heroTitleLine1}
               <span className="block text-[#1B5DA6]">
-                {resolvedContent.heroTitleLine2 || INITIAL_SITE_CONTENT.heroTitleLine2}
+                {resolvedContent.heroTitleLine2}
               </span>
             </h1>
           </motion.div>
@@ -129,10 +150,10 @@ export default function HomePage() {
           <div className="flex flex-wrap items-center gap-3">
             <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-right shadow-xs">
               <div className="text-xs font-bold text-[#E85D2A]">
-                {resolvedContent.heroTrustStars || INITIAL_SITE_CONTENT.heroTrustStars}
+                {resolvedContent.heroTrustStars}
               </div>
               <div className="text-xs font-semibold text-slate-700">
-                {resolvedContent.heroTrustLabel || INITIAL_SITE_CONTENT.heroTrustLabel}
+                {resolvedContent.heroTrustLabel}
               </div>
             </div>
           </div>
@@ -277,16 +298,16 @@ export default function HomePage() {
         <section className="space-y-8">
           <div className="flex flex-col items-center text-center space-y-2">
             <span className="inline-block rounded-full border border-slate-200 bg-white px-4 py-1 text-xs font-bold text-[#1B5DA6]">
-              {resolvedContent.cardsSectionBadge || INITIAL_SITE_CONTENT.cardsSectionBadge}
+              {resolvedContent.cardsSectionBadge}
             </span>
             <h2 className="text-2xl font-extrabold text-[#111827] sm:text-4xl">
-              {resolvedContent.cardsSectionTitle || INITIAL_SITE_CONTENT.cardsSectionTitle}
+              {resolvedContent.cardsSectionTitle}
             </h2>
           </div>
 
           {/* Desktop: 4 Fanned Tilted Cards */}
           <div className="hidden lg:grid lg:grid-cols-4 gap-5 pt-3">
-            {photoCards.slice(0, 4).map((card, i) => {
+            {photoCards.map((card, i) => {
               const tiltClass = CARD_TILT_CLASSES[i % CARD_TILT_CLASSES.length];
               const badgeBg = CARD_BADGE_CLASSES[i % CARD_BADGE_CLASSES.length];
               return (
@@ -301,7 +322,7 @@ export default function HomePage() {
                 >
                   <Link href={card.href} className="block h-full w-full">
                     <img
-                      src={card.image}
+                      src={card.image || "/hero-1.webp"}
                       alt={card.title}
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
@@ -354,7 +375,7 @@ export default function HomePage() {
                           className="absolute right-[-14%] z-10 h-60 w-[68%] overflow-hidden rounded-[24px] opacity-80 shadow-md transition-transform duration-300 rotate-[9deg] scale-90"
                         >
                           <img
-                            src={prevCard.image}
+                            src={prevCard.image || "/hero-1.webp"}
                             alt={prevCard.title}
                             className="h-full w-full object-cover"
                           />
@@ -368,7 +389,7 @@ export default function HomePage() {
                           className="absolute left-[-14%] z-10 h-60 w-[68%] overflow-hidden rounded-[24px] opacity-80 shadow-md transition-transform duration-300 -rotate-[9deg] scale-90"
                         >
                           <img
-                            src={nextCard.image}
+                            src={nextCard.image || "/hero-2.webp"}
                             alt={nextCard.title}
                             className="h-full w-full object-cover"
                           />
@@ -392,7 +413,7 @@ export default function HomePage() {
                       >
                         <Link href={currentCard.href} className="block h-full w-full">
                           <img
-                            src={currentCard.image}
+                            src={currentCard.image || "/hero-1.webp"}
                             alt={currentCard.title}
                             className="h-full w-full object-cover"
                           />
@@ -468,34 +489,30 @@ export default function HomePage() {
       )}
 
       {/* ========================================================= */}
-      {/* 3. DYNAMIC CMS PUBLIC / PARENT-ONLY RADIAL SERVICES HUB   */}
+      {/* 3. 4 TEXT PILLARS + CENTER CIRCULAR PHOTO HUB              */}
       {/* ========================================================= */}
       {currentPillar && (
         <section className="rounded-[30px] bg-white p-6 sm:p-12 border border-slate-200/80">
           <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 md:flex-row md:items-end">
             <div>
               <span className="text-xs font-bold text-[#1B5DA6]">
-                {resolvedContent.servicesSectionBadge ||
-                  INITIAL_SITE_CONTENT.servicesSectionBadge}
+                {resolvedContent.servicesSectionBadge}
               </span>
               <h2 className="mt-1.5 text-2xl font-extrabold text-[#111827] sm:text-3xl">
-                {resolvedContent.servicesSectionTitle ||
-                  INITIAL_SITE_CONTENT.servicesSectionTitle}
+                {resolvedContent.servicesSectionTitle}
               </h2>
             </div>
             <Link
               href={resolvedContent.servicesSectionLinkHref || "/packages"}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E85D2A] hover:underline"
             >
-              <span>
-                {resolvedContent.servicesSectionLinkLabel ||
-                  INITIAL_SITE_CONTENT.servicesSectionLinkLabel}
-              </span>
+              <span>{resolvedContent.servicesSectionLinkLabel}</span>
               <ArrowLeft className="h-3.5 w-3.5" />
             </Link>
           </div>
 
           <div className="mt-8 grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+            {/* Right/First 2 Text Boxes */}
             <div className="lg:col-span-3 space-y-5">
               {leftPillars.map((item) => {
                 const active = activePillarId === item.id;
@@ -529,6 +546,7 @@ export default function HomePage() {
               })}
             </div>
 
+            {/* Center Circular Image */}
             <div className="lg:col-span-6 flex items-center justify-center py-4">
               <div className="relative flex h-64 w-64 sm:h-72 sm:w-72 items-center justify-center">
                 <div className="absolute inset-0 rounded-full border border-slate-200/80" />
@@ -540,10 +558,10 @@ export default function HomePage() {
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0.4 }}
                     transition={{ duration: 0.25 }}
-                    className="relative h-44 w-44 overflow-hidden rounded-full border-4 border-white shadow-xl"
+                    className="relative h-44 w-44 overflow-hidden rounded-full border-4 border-white shadow-xl bg-[#F4F5F7]"
                   >
                     <img
-                      src={currentPillar.image}
+                      src={currentPillar.image || "/door-sample.webp"}
                       alt={currentPillar.label}
                       className="h-full w-full object-cover"
                     />
@@ -552,6 +570,7 @@ export default function HomePage() {
               </div>
             </div>
 
+            {/* Left/Second 2 Text Boxes */}
             <div className="lg:col-span-3 space-y-5">
               {rightPillars.map((item) => {
                 const active = activePillarId === item.id;
@@ -615,24 +634,22 @@ export default function HomePage() {
       <section className="relative overflow-hidden rounded-[30px] bg-[#111827] text-white">
         <img
           src={resolvedContent.ctaBackgroundImage || "/hero-3.webp"}
-          alt={resolvedContent.ctaHeadline || INITIAL_SITE_CONTENT.ctaHeadline}
+          alt={resolvedContent.ctaHeadline}
           className="absolute inset-0 h-full w-full object-cover opacity-30"
         />
         <div className="relative z-10 flex flex-col items-center justify-center px-6 py-16 text-center space-y-5">
           <h2 className="max-w-2xl text-2xl font-extrabold leading-snug sm:text-4xl">
-            {resolvedContent.ctaHeadline || INITIAL_SITE_CONTENT.ctaHeadline}
+            {resolvedContent.ctaHeadline}
           </h2>
           <p className="max-w-lg text-xs leading-relaxed text-slate-200 sm:text-sm">
-            {resolvedContent.ctaSubtitle || INITIAL_SITE_CONTENT.ctaSubtitle}
+            {resolvedContent.ctaSubtitle}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <Link
               href={resolvedContent.ctaPrimaryHref || "/subscribe"}
               className="inline-flex items-center gap-3 rounded-full bg-[#E85D2A] pr-6 pl-2 py-2 text-sm font-bold text-white shadow-lg transition-colors hover:bg-[#D14B1A]"
             >
-              <span>
-                {resolvedContent.ctaPrimaryLabel || INITIAL_SITE_CONTENT.ctaPrimaryLabel}
-              </span>
+              <span>{resolvedContent.ctaPrimaryLabel}</span>
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#111827]">
                 <ArrowUpLeft className="h-4 w-4" />
               </span>
@@ -641,8 +658,7 @@ export default function HomePage() {
               href={resolvedContent.ctaSecondaryHref || "/packages"}
               className="rounded-full border border-white/25 bg-white/10 px-6 py-3 text-sm font-semibold text-white backdrop-blur-sm hover:bg-white/20"
             >
-              {resolvedContent.ctaSecondaryLabel ||
-                INITIAL_SITE_CONTENT.ctaSecondaryLabel}
+              {resolvedContent.ctaSecondaryLabel}
             </Link>
           </div>
         </div>
