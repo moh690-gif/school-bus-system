@@ -178,7 +178,7 @@ export function AdminPaymentSettingsPanel() {
                   required
                   value={accountHolder}
                   onChange={(e) => setAccountHolder(e.target.value)}
-                  placeholder="مدارس الإبداع في التطوير للنقل التعليمي"
+                  placeholder="مثال: خالد عبدالعزيز اليامي"
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
                 />
               </div>
