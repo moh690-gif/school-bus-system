@@ -495,16 +495,10 @@ function DriverFieldInner() {
                             updateDriverStudentStatus(
                               sub.id,
                               st.id,
-                              nextStatus,
-                              {
-                                notifyParent: true,
-                                updatedAt: stamp,
-                                busNumber: selectedBus?.busNumber,
-                                driverName: selectedBus?.driverName,
-                              }
+                              nextStatus
                             );
                             setStatusFeedback(
-                              `تم تحديث حالة (${st.fullName}) إلى: ${STATUS_LABEL_MAP[nextStatus]} وتم إرسال إشعار لولي الأمر (${sub.parentName}) — ${stamp}`
+                              `تم تحديث حالة (${st.fullName}) إلى: ${STATUS_LABEL_MAP[nextStatus]} (${sub.parentName}) — ${stamp}`
                             );
                             setTimeout(() => setStatusFeedback(""), 4500);
                           }}
