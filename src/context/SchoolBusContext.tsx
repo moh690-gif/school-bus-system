@@ -23,7 +23,9 @@ import {
   BankAccount,
   BillingCycle,
   BusInfo,
+  CustodyRecord,
   DriverBoardingStatus,
+  ExpenseRecord,
   InstallmentRequest,
   InstitutionalSettings,
   LocationChangeRequest,
@@ -121,6 +123,8 @@ interface CoreConfigState {
   packages: PackageTier[];
   buses: BusInfo[];
   promoCodes: PromoCode[];
+  expenses: ExpenseRecord[];
+  custodies: CustodyRecord[];
   locationRequests: LocationChangeRequest[];
   installmentRequests: InstallmentRequest[];
   parentNotifications: ParentNotification[];
@@ -210,6 +214,8 @@ interface SchoolBusContextValue {
   packages: PackageTier[];
   buses: BusInfo[];
   promoCodes: PromoCode[];
+  expenses: ExpenseRecord[];
+  custodies: CustodyRecord[];
   subscriptions: Subscription[];
   locationRequests: LocationChangeRequest[];
   installmentRequests: InstallmentRequest[];
@@ -237,6 +243,29 @@ interface SchoolBusContextValue {
   deleteBankAccount: (bankId: string) => void;
   updatePaymentMethod: (method: PaymentMethodConfig) => void;
   togglePaymentMethodActive: (methodId: PaymentMethod) => void;
+  addExpense: (input: {
+    amount: number;
+    bankId: string;
+    date: string;
+    note: string;
+    receiptImageUrl?: string;
+  }) => void;
+  deleteExpense: (expenseId: string) => void;
+  addCustody: (input: {
+    recipientName: string;
+    amount: number;
+    bankId: string;
+    givenDate: string;
+    note?: string;
+  }) => void;
+  settleCustody: (input: {
+    custodyId: string;
+    remainingReturnedAmount: number;
+    settledDate: string;
+    settlementNote?: string;
+    invoiceImageUrls?: string[];
+  }) => void;
+  deleteCustody: (custodyId: string) => void;
   updateStaffCredentials: (
     target: "generalManager" | "accountant" | "driver",
     username: string,
@@ -349,6 +378,8 @@ const getDefaultCoreState = (): CoreConfigState => ({
   packages: INITIAL_PACKAGES,
   buses: INITIAL_BUSES,
   promoCodes: [],
+  expenses: [],
+  custodies: [],
   locationRequests: INITIAL_LOCATION_REQUESTS,
   installmentRequests: INITIAL_INSTALLMENT_REQUESTS,
   parentNotifications: INITIAL_PARENT_NOTIFICATIONS,
@@ -470,6 +501,8 @@ function normalizeCoreState(
     packages: Array.isArray(parsed.packages) ? parsed.packages : INITIAL_PACKAGES,
     buses: Array.isArray(parsed.buses) ? parsed.buses : INITIAL_BUSES,
     promoCodes: Array.isArray(parsed.promoCodes) ? parsed.promoCodes : [],
+    expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+    custodies: Array.isArray(parsed.custodies) ? parsed.custodies : [],
     locationRequests: (parsed.locationRequests ?? []).map((req) => ({
       ...req,
       newDoorImageUrl: migrateLegacyImagePath(req.newDoorImageUrl),
@@ -799,7 +832,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
               pendingLocalWriteRef.current = false;
             }, 400);
           });
-      }, 600);
+      }, 300);
     },
     []
   );
@@ -836,6 +869,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         accountHolder: sanitizeText(bank.accountHolder, 120),
         accountNumber: sanitizeText(bank.accountNumber, 40),
         iban: sanitizeText(bank.iban, 40).toUpperCase().replace(/\s+/g, ""),
+        logoUrl: isSafeImageUrl(bank.logoUrl) ? bank.logoUrl : undefined,
         active: bank.active ?? true,
       };
       commitCoreUpdate((prev) => {
@@ -860,6 +894,7 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         accountHolder: sanitizeText(bank.accountHolder, 120),
         accountNumber: sanitizeText(bank.accountNumber, 40),
         iban: sanitizeText(bank.iban, 40).toUpperCase().replace(/\s+/g, ""),
+        logoUrl: isSafeImageUrl(bank.logoUrl) ? bank.logoUrl : bank.logoUrl,
       };
       commitCoreUpdate((prev) => {
         const list = prev.settings.bankAccounts ?? INITIAL_BANK_ACCOUNTS;
@@ -930,6 +965,145 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
           },
         };
       });
+    },
+    [commitCoreUpdate]
+  );
+
+  // ========= EXPENSES =========
+  const addExpense = useCallback(
+    (input: {
+      amount: number;
+      bankId: string;
+      date: string;
+      note: string;
+      receiptImageUrl?: string;
+    }) => {
+      const amt = Math.round(Number(input.amount) || 0);
+      if (amt <= 0) return;
+
+      const banks = coreRef.current.settings.bankAccounts ?? INITIAL_BANK_ACCOUNTS;
+      const bank = banks.find((b) => b.id === input.bankId);
+      const recorderLabel =
+        adminAuth?.activeViewRole === "accountant" || adminAuth?.role === "accountant"
+          ? "المحاسب المالي"
+          : "المدير العام";
+
+      const newExpense: ExpenseRecord = {
+        id: `exp-${Date.now()}`,
+        amount: amt,
+        bankId: input.bankId,
+        bankName: bank?.bankName ?? "حساب بنكي",
+        date: sanitizeText(input.date, 20) || getRiyadhDateISO(),
+        note: sanitizeText(input.note, 240) || "مصروف تشغيلي",
+        receiptImageUrl: isSafeImageUrl(input.receiptImageUrl)
+          ? input.receiptImageUrl
+          : undefined,
+        createdAt: new Date().toISOString(),
+        recordedBy: recorderLabel,
+      };
+
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        expenses: [newExpense, ...(prev.expenses ?? [])],
+      }));
+    },
+    [adminAuth, commitCoreUpdate]
+  );
+
+  const deleteExpense = useCallback(
+    (expenseId: string) => {
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        expenses: (prev.expenses ?? []).filter((e) => e.id !== expenseId),
+      }));
+    },
+    [commitCoreUpdate]
+  );
+
+  // ========= CUSTODIES (العُهد المالية) =========
+  const addCustody = useCallback(
+    (input: {
+      recipientName: string;
+      amount: number;
+      bankId: string;
+      givenDate: string;
+      note?: string;
+    }) => {
+      const amt = Math.round(Number(input.amount) || 0);
+      const cleanName = sanitizeText(input.recipientName, 120);
+      if (amt <= 0 || !cleanName) return;
+
+      const banks = coreRef.current.settings.bankAccounts ?? INITIAL_BANK_ACCOUNTS;
+      const bank = banks.find((b) => b.id === input.bankId);
+      const recorderLabel =
+        adminAuth?.activeViewRole === "accountant" || adminAuth?.role === "accountant"
+          ? "المحاسب المالي"
+          : "المدير العام";
+
+      const newCustody: CustodyRecord = {
+        id: `cust-${Date.now()}`,
+        recipientName: cleanName,
+        amount: amt,
+        bankId: input.bankId,
+        bankName: bank?.bankName ?? "حساب بنكي",
+        givenDate: sanitizeText(input.givenDate, 20) || getRiyadhDateISO(),
+        note: input.note ? sanitizeText(input.note, 240) : undefined,
+        status: "open",
+        createdAt: new Date().toISOString(),
+        recordedBy: recorderLabel,
+      };
+
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        custodies: [newCustody, ...(prev.custodies ?? [])],
+      }));
+    },
+    [adminAuth, commitCoreUpdate]
+  );
+
+  const settleCustody = useCallback(
+    (input: {
+      custodyId: string;
+      remainingReturnedAmount: number;
+      settledDate: string;
+      settlementNote?: string;
+      invoiceImageUrls?: string[];
+    }) => {
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        custodies: (prev.custodies ?? []).map((c) => {
+          if (c.id !== input.custodyId) return c;
+          const returned = Math.min(
+            c.amount,
+            Math.max(0, Math.round(Number(input.remainingReturnedAmount) || 0))
+          );
+          const spent = Math.max(0, c.amount - returned);
+          const safeUrls = (input.invoiceImageUrls ?? []).filter((u) =>
+            isSafeImageUrl(u)
+          );
+          return {
+            ...c,
+            status: "settled",
+            remainingReturnedAmount: returned,
+            spentAmount: spent,
+            settledDate: sanitizeText(input.settledDate, 20) || getRiyadhDateISO(),
+            settlementNote: input.settlementNote
+              ? sanitizeText(input.settlementNote, 240)
+              : undefined,
+            invoiceImageUrls: safeUrls.length > 0 ? safeUrls : c.invoiceImageUrls,
+          };
+        }),
+      }));
+    },
+    [commitCoreUpdate]
+  );
+
+  const deleteCustody = useCallback(
+    (custodyId: string) => {
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        custodies: (prev.custodies ?? []).filter((c) => c.id !== custodyId),
+      }));
     },
     [commitCoreUpdate]
   );
@@ -2439,6 +2613,8 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       packages: coreState.packages,
       buses: coreState.buses,
       promoCodes: coreState.promoCodes,
+      expenses: coreState.expenses,
+      custodies: coreState.custodies,
       subscriptions,
       locationRequests: coreState.locationRequests,
       installmentRequests: coreState.installmentRequests,
@@ -2462,6 +2638,11 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       deleteBankAccount,
       updatePaymentMethod,
       togglePaymentMethodActive,
+      addExpense,
+      deleteExpense,
+      addCustody,
+      settleCustody,
+      deleteCustody,
       updateStaffCredentials,
       updateParentCredentials,
       markAllParentNotificationsRead,
@@ -2519,6 +2700,11 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       deleteBankAccount,
       updatePaymentMethod,
       togglePaymentMethodActive,
+      addExpense,
+      deleteExpense,
+      addCustody,
+      settleCustody,
+      deleteCustody,
       updateStaffCredentials,
       updateParentCredentials,
       markAllParentNotificationsRead,
