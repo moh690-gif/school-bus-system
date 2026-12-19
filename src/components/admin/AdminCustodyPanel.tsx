@@ -1,28 +1,43 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Check, Edit3, Printer, Trash2, Upload, X } from "lucide-react";
+import { Check, Edit3, Printer, Trash2, Upload, User, X } from "lucide-react";
 import { useSchoolBus } from "@/context/SchoolBusContext";
 import { getRiyadhDateISO } from "@/lib/dateTime";
 import { compressImageFile } from "@/lib/imageCompression";
 import { CustodyRecord } from "@/types/transport";
 
 export function AdminCustodyPanel() {
-  const { bankAccounts, custodies, settings, addCustody, settleCustody, deleteCustody } =
-    useSchoolBus();
+  const {
+    bankAccounts,
+    buses,
+    custodies,
+    settings,
+    addCustody,
+    settleCustody,
+    deleteCustody,
+  } = useSchoolBus();
 
   const [recipientName, setRecipientName] = useState("");
   const [amount, setAmount] = useState("");
   const [bankId, setBankId] = useState(bankAccounts[0]?.id ?? "");
   const [givenDate, setGivenDate] = useState(getRiyadhDateISO());
+  const [busPlateNumber, setBusPlateNumber] = useState("");
+  const [invoiceNumber, setInvoiceNumber] = useState("");
   const [note, setNote] = useState("");
   const [feedback, setFeedback] = useState("");
 
+  // نافذة التسوية
   const [settling, setSettling] = useState<CustodyRecord | null>(null);
   const [returnedAmount, setReturnedAmount] = useState("0");
   const [settledDate, setSettledDate] = useState(getRiyadhDateISO());
   const [settlementNote, setSettlementNote] = useState("");
+  const [settleBusPlate, setSettleBusPlate] = useState("");
+  const [settleInvoiceNum, setSettleInvoiceNum] = useState("");
   const [invoiceUrls, setInvoiceUrls] = useState<string[]>([]);
+
+  // نافذة الكشف الفردي لشخص محدد
+  const [selectedPerson, setSelectedPerson] = useState<string | null>(null);
 
   const currentMonth = getRiyadhDateISO().slice(0, 7);
   const [reportMonth, setReportMonth] = useState(currentMonth);
@@ -30,6 +45,13 @@ export function AdminCustodyPanel() {
   const monthCustodies = useMemo(() => {
     return (custodies ?? []).filter((c) => c.givenDate.startsWith(reportMonth));
   }, [custodies, reportMonth]);
+
+  const personCustodies = useMemo(() => {
+    if (!selectedPerson) return [];
+    return (custodies ?? []).filter(
+      (c) => c.recipientName.trim() === selectedPerson.trim()
+    );
+  }, [custodies, selectedPerson]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,10 +67,14 @@ export function AdminCustodyPanel() {
       bankId,
       givenDate,
       note: note.trim() || undefined,
+      busPlateNumber: busPlateNumber.trim() || undefined,
+      invoiceNumber: invoiceNumber.trim() || undefined,
     });
 
     setRecipientName("");
     setAmount("");
+    setBusPlateNumber("");
+    setInvoiceNumber("");
     setNote("");
     setGivenDate(getRiyadhDateISO());
     setFeedback("تم تسليم العهدة وحفظها بنجاح.");
@@ -60,6 +86,8 @@ export function AdminCustodyPanel() {
     setReturnedAmount(String(item.remainingReturnedAmount ?? 0));
     setSettledDate(item.settledDate ?? getRiyadhDateISO());
     setSettlementNote(item.settlementNote ?? "");
+    setSettleBusPlate(item.busPlateNumber ?? "");
+    setSettleInvoiceNum(item.invoiceNumber ?? "");
     setInvoiceUrls(item.invoiceImageUrls ?? []);
   };
 
@@ -86,6 +114,8 @@ export function AdminCustodyPanel() {
       remainingReturnedAmount: Number(returnedAmount) || 0,
       settledDate,
       settlementNote: settlementNote.trim() || undefined,
+      busPlateNumber: settleBusPlate.trim() || undefined,
+      invoiceNumber: settleInvoiceNum.trim() || undefined,
       invoiceImageUrls: invoiceUrls,
     });
     setSettling(null);
@@ -93,34 +123,40 @@ export function AdminCustodyPanel() {
     setTimeout(() => setFeedback(""), 3500);
   };
 
-  const handleExportPdf = () => {
-    const totalGiven = monthCustodies.reduce((s, c) => s + c.amount, 0);
-    const totalSpent = monthCustodies.reduce(
+  const printCustodyList = (
+    title: string,
+    subtitle: string,
+    list: CustodyRecord[]
+  ) => {
+    const totalGiven = list.reduce((s, c) => s + c.amount, 0);
+    const totalSpent = list.reduce(
       (s, c) => s + (c.status === "settled" ? c.spentAmount ?? 0 : c.amount),
       0
     );
-    const totalReturned = monthCustodies.reduce(
+    const totalReturned = list.reduce(
       (s, c) => s + (c.status === "settled" ? c.remainingReturnedAmount ?? 0 : 0),
       0
     );
 
-    const rowsHtml = monthCustodies
+    const rowsHtml = list
       .map(
         (c) => `
         <tr>
           <td>${c.recipientName}</td>
           <td>${c.bankName}</td>
           <td>${c.givenDate}</td>
+          <td>${c.busPlateNumber || "عام"}</td>
+          <td>${c.invoiceNumber || "—"}</td>
+          <td>${c.note || c.settlementNote || "—"}</td>
           <td>${c.amount.toLocaleString("en-US")} ر.س</td>
           <td>${c.status === "settled" ? (c.spentAmount ?? 0).toLocaleString("en-US") + " ر.س" : "—"}</td>
           <td>${c.status === "settled" ? (c.remainingReturnedAmount ?? 0).toLocaleString("en-US") + " ر.س" : "—"}</td>
-          <td>${c.settledDate ?? "—"}</td>
           <td>${c.status === "settled" ? "مُسوّاة" : "قيد التسوية"}</td>
         </tr>`
       )
       .join("");
 
-    const printWindow = window.open("", "_blank", "width=1000,height=750");
+    const printWindow = window.open("", "_blank", "width=1100,height=750");
     if (!printWindow) return;
 
     printWindow.document.write(`
@@ -128,14 +164,14 @@ export function AdminCustodyPanel() {
       <html lang="ar" dir="rtl">
         <head>
           <meta charset="utf-8" />
-          <title>تقرير العُهد المالية - ${reportMonth}</title>
+          <title>${title} - ${subtitle}</title>
           <style>
             body { font-family: Arial, sans-serif; color: #111827; padding: 28px; direction: rtl; }
             .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1B5DA6; padding-bottom: 14px; margin-bottom: 20px; }
             .header h1 { margin: 0; font-size: 20px; color: #1B5DA6; }
             .header p { margin: 4px 0 0; font-size: 12px; color: #475569; }
-            table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; }
-            th, td { border: 1px solid #CBD5E1; padding: 8px 10px; text-align: right; }
+            table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 11px; }
+            th, td { border: 1px solid #CBD5E1; padding: 7px 8px; text-align: right; }
             th { background: #F1F5F9; font-weight: bold; }
             .summary { display: flex; gap: 12px; margin-top: 18px; }
             .box { flex: 1; background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 8px; padding: 10px; text-align: center; font-size: 12px; }
@@ -151,8 +187,8 @@ export function AdminCustodyPanel() {
               <p>${settings.address ?? ""} | الإدارة: ${settings.fleetSupervisorPhone} | المحاسبة: ${settings.accountingPhone}</p>
             </div>
             <div style="text-align:left">
-              <strong>تقرير العُهد المالية</strong>
-              <p>شهر: ${reportMonth}</p>
+              <strong>${title}</strong>
+              <p>${subtitle}</p>
             </div>
           </div>
 
@@ -160,17 +196,19 @@ export function AdminCustodyPanel() {
             <thead>
               <tr>
                 <th>المستلم</th>
-                <th>الحساب البنكي</th>
+                <th>البنك</th>
                 <th>تاريخ التسليم</th>
+                <th>لوحة الباص</th>
+                <th>رقم الفاتورة</th>
+                <th>البيان / الملاحظات</th>
                 <th>المبلغ المسلّم</th>
                 <th>المصروف الفعلي</th>
                 <th>المتبقي المُرجَع</th>
-                <th>تاريخ التسوية</th>
                 <th>الحالة</th>
               </tr>
             </thead>
             <tbody>
-              ${rowsHtml || `<tr><td colspan="8" style="text-align:center">لا توجد عُهد مسجلة في هذا الشهر.</td></tr>`}
+              ${rowsHtml || `<tr><td colspan="10" style="text-align:center">لا توجد عُهد مسجلة.</td></tr>`}
             </tbody>
           </table>
 
@@ -181,9 +219,9 @@ export function AdminCustodyPanel() {
           </div>
 
           <div class="footer">
+            <div>توقيع المستلم: ______________________</div>
             <div>توقيع المحاسب: ______________________</div>
             <div>اعتماد المدير العام: ______________________</div>
-            <div>تاريخ الطباعة: ${getRiyadhDateISO()}</div>
           </div>
           <script>window.onload = function(){ window.print(); }</script>
         </body>
@@ -274,10 +312,39 @@ export function AdminCustodyPanel() {
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums"
             />
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[240px] flex-1">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600">
+              رقم لوحة الباص
+            </label>
+            <select
+              value={busPlateNumber}
+              onChange={(e) => setBusPlateNumber(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+            >
+              <option value="">عام / غير مرتبط بباص</option>
+              {buses.map((bus) => (
+                <option key={bus.id} value={bus.plateNumber || bus.busNumber}>
+                  {bus.busNumber} — {bus.plateNumber}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600">
+              رقم الفاتورة (إن وجد)
+            </label>
+            <input
+              type="text"
+              value={invoiceNumber}
+              onChange={(e) => setInvoiceNumber(e.target.value)}
+              placeholder="مثال: INV-205"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold tabular-nums"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
             <label className="block text-xs font-semibold text-slate-600">
               ملاحظات / الغرض من العهدة
             </label>
@@ -289,7 +356,9 @@ export function AdminCustodyPanel() {
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
             />
           </div>
+        </div>
 
+        <div className="flex justify-end">
           <button
             type="submit"
             className="inline-flex items-center gap-1.5 rounded-full bg-[#1B5DA6] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#154A85]"
@@ -314,7 +383,13 @@ export function AdminCustodyPanel() {
             />
             <button
               type="button"
-              onClick={handleExportPdf}
+              onClick={() =>
+                printCustodyList(
+                  "تقرير العُهد المالية الشهري",
+                  `شهر: ${reportMonth}`,
+                  monthCustodies
+                )
+              }
               className="inline-flex items-center gap-1.5 rounded-full bg-[#111827] px-4 py-2 text-xs font-bold text-white hover:bg-[#1B5DA6]"
             >
               <Printer className="h-3.5 w-3.5" />
@@ -329,12 +404,14 @@ export function AdminCustodyPanel() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-right text-xs">
+            <table className="w-full min-w-[880px] text-right text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
                   <th className="py-2.5 px-3 font-semibold">المستلم</th>
                   <th className="py-2.5 px-3 font-semibold">البنك</th>
                   <th className="py-2.5 px-3 font-semibold">التاريخ</th>
+                  <th className="py-2.5 px-3 font-semibold">لوحة الباص</th>
+                  <th className="py-2.5 px-3 font-semibold">الفاتورة</th>
                   <th className="py-2.5 px-3 font-semibold">المبلغ</th>
                   <th className="py-2.5 px-3 font-semibold">المتبقي المُرجَع</th>
                   <th className="py-2.5 px-3 font-semibold">الحالة</th>
@@ -355,6 +432,12 @@ export function AdminCustodyPanel() {
                     <td className="py-3 px-3 text-slate-700">{item.bankName}</td>
                     <td className="py-3 px-3 tabular-nums text-slate-600">
                       {item.givenDate}
+                    </td>
+                    <td className="py-3 px-3 text-slate-700">
+                      {item.busPlateNumber || "عام"}
+                    </td>
+                    <td className="py-3 px-3 tabular-nums text-slate-600">
+                      {item.invoiceNumber || "—"}
                     </td>
                     <td className="py-3 px-3 font-bold text-[#111827] tabular-nums">
                       {item.amount.toLocaleString("en-US")} ر.س
@@ -377,6 +460,15 @@ export function AdminCustodyPanel() {
                     </td>
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPerson(item.recipientName)}
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-[#111827] hover:bg-slate-50"
+                          title="عرض وطباعة كشف هذا الشخص فقط"
+                        >
+                          <User className="h-3 w-3 text-[#1B5DA6]" />
+                          <span>كشف فردي</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => openSettleModal(item)}
@@ -403,6 +495,109 @@ export function AdminCustodyPanel() {
         )}
       </div>
 
+      {/* نافذة الكشف الفردي لكل شخص على حدة */}
+      {selectedPerson && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setSelectedPerson(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white p-6 space-y-4 shadow-xl"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#111827]">
+                  تصفية العُهد الفردية: {selectedPerson}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  كشف مستقل بجميع العُهد والفواتير المسجلة باسم هذا الموظف ({personCustodies.length}).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    printCustodyList(
+                      "كشف تصفية عهدة فردي",
+                      `المستلم: ${selectedPerson}`,
+                      personCustodies
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#111827] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#1B5DA6]"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>طباعة كشف {selectedPerson}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPerson(null)}
+                  className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {personCustodies.map((c) => (
+                <div
+                  key={c.id}
+                  className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 text-xs space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[#111827]">
+                      تاريخ التسليم: {c.givenDate} — {c.bankName}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        c.status === "settled"
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-[#FFF7ED] text-[#E85D2A]"
+                      }`}
+                    >
+                      {c.status === "settled" ? "مُسوّاة" : "قيد التسوية"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-[11px]">
+                    <div>
+                      <span className="text-slate-500">المبلغ المسلّم:</span>{" "}
+                      <strong className="tabular-nums">
+                        {c.amount.toLocaleString("en-US")} ر.س
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">لوحة الباص:</span>{" "}
+                      <strong>{c.busPlateNumber || "عام"}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">رقم الفاتورة:</span>{" "}
+                      <strong className="tabular-nums">
+                        {c.invoiceNumber || "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">المتبقي المُرجَع:</span>{" "}
+                      <strong className="text-emerald-700 tabular-nums">
+                        {c.status === "settled"
+                          ? `${(c.remainingReturnedAmount ?? 0).toLocaleString("en-US")} ر.س`
+                          : "—"}
+                      </strong>
+                    </div>
+                  </div>
+                  {(c.note || c.settlementNote) && (
+                    <p className="text-[11px] text-slate-600">
+                      البيان: {c.note || ""} {c.settlementNote ? `| التسوية: ${c.settlementNote}` : ""}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* نافذة تسوية العهدة */}
       {settling && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
@@ -431,6 +626,39 @@ export function AdminCustodyPanel() {
               <strong className="tabular-nums">
                 {settling.amount.toLocaleString("en-US")} ر.س
               </strong>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">
+                  رقم لوحة الباص
+                </label>
+                <select
+                  value={settleBusPlate}
+                  onChange={(e) => setSettleBusPlate(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                >
+                  <option value="">عام</option>
+                  {buses.map((bus) => (
+                    <option key={bus.id} value={bus.plateNumber || bus.busNumber}>
+                      {bus.busNumber} — {bus.plateNumber}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">
+                  رقم الفاتورة
+                </label>
+                <input
+                  type="text"
+                  value={settleInvoiceNum}
+                  onChange={(e) => setSettleInvoiceNum(e.target.value)}
+                  placeholder="مثال: INV-205"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums"
+                />
+              </div>
             </div>
 
             <div>
@@ -516,4 +744,3 @@ export function AdminCustodyPanel() {
     </div>
   );
 }
-// verified
