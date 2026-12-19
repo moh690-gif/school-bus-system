@@ -12,13 +12,7 @@ export type PaymentMethod =
   | "cash_48h"
   | "deferred_end_month";
 
-export type AbsenceType =
-  | "none"
-  | "morning"
-  | "afternoon"
-  | "full_day"
-  | "morning_only"
-  | "return_only";
+export type AbsenceType = "none" | "morning_only" | "return_only" | "full_day";
 
 export type DriverBoardingStatus =
   | "waiting"
@@ -44,7 +38,7 @@ export interface PaymentMethodConfig {
   label: string;
   description: string;
   details?: string;
-  requiresReceipt?: boolean;
+  requiresReceipt: boolean;
   active: boolean;
 }
 
@@ -57,6 +51,8 @@ export interface InstitutionalSettings {
   whatsappNumber: string;
   address?: string;
   mapsUrl?: string;
+  schoolLat?: number;
+  schoolLng?: number;
   morningWindow?: string;
   returnWindow?: string;
   logoUrl?: string;
@@ -145,8 +141,8 @@ export interface PackageTier {
   id: string;
   name: string;
   tagline: string;
-  tripDirection?: TripDirection;
-  neighborhoods?: string[];
+  tripDirection: TripDirection;
+  neighborhoods: string[];
   badgeText?: string;
   active?: boolean;
   monthlyPrice: number;
@@ -160,14 +156,14 @@ export interface PackageTier {
 export interface BusInfo {
   id: string;
   busNumber: string;
-  plateNumber?: string;
-  routeZone?: string;
+  plateNumber: string;
+  routeZone: string;
   driverName: string;
   driverPhone: string;
   capacity?: number;
-  maxCapacity?: number;
-  active?: boolean;
-  routeDescription: string;
+  maxCapacity: number;
+  active: boolean;
+  routeDescription?: string;
   neighborhoods?: string[];
 }
 
