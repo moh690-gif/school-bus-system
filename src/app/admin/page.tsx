@@ -17,6 +17,7 @@ import {
   LogOut,
   MessageCircle,
   Plus,
+  Printer,
   Search,
   Tag,
   Trash2,
@@ -144,6 +145,21 @@ const AdminCustodyPanel = dynamic(
   }
 );
 
+const AdminPayrollPanel = dynamic(
+  () =>
+    import("@/components/admin/AdminPayrollPanel").then(
+      (m) => m.AdminPayrollPanel
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        جاري تحميل مسيرات الرواتب الشهرية...
+      </div>
+    ),
+  }
+);
+
 const LeafletMapPicker = dynamic(
   () => import("@/components/LeafletMapPicker"),
   {
@@ -172,6 +188,7 @@ type FinanceSubTab =
   | "balances"
   | "expenses"
   | "custody"
+  | "payroll"
   | "transfers_receipts"
   | "cash_payments"
   | "overdue_ledger";
@@ -216,6 +233,7 @@ const ACCOUNTANT_SUBTABS: Array<{ id: FinanceSubTab; label: string }> = [
   { id: "balances", label: "الأرصدة والتدفق المالي" },
   { id: "expenses", label: "المصروفات" },
   { id: "custody", label: "العُهد المالية" },
+  { id: "payroll", label: "مسيرات الرواتب الشهرية" },
   { id: "transfers_receipts", label: "مراجعة الحوالات والإيصالات" },
   { id: "cash_payments", label: "تسجيل دفعات الكاش" },
   { id: "overdue_ledger", label: "كشف المتأخرين والمؤجل" },
@@ -298,6 +316,7 @@ function AdminDashboardInner() {
     logoutAdmin,
     activeAdminRole,
     setActiveAdminRole,
+    settings,
     subscriptions,
     packages,
     buses,
@@ -773,6 +792,107 @@ function AdminDashboardInner() {
       text: "تم إنشاء كوبون الخصم وتفعيله بنجاح في صفحة الاشتراك.",
     });
     setTimeout(() => setPromoFormFeedback(null), 3500);
+  };
+
+  const handlePrintAllStudents = (
+    rows: Array<{
+      id: string;
+      studentName: string;
+      parentName: string;
+      parentPhone: string;
+      cycle: string;
+      total: number;
+      paid: number;
+      remaining: number;
+    }>
+  ) => {
+    const totalSum = rows.reduce((s, r) => s + r.total, 0);
+    const paidSum = rows.reduce((s, r) => s + r.paid, 0);
+    const remSum = rows.reduce((s, r) => s + r.remaining, 0);
+
+    const rowsHtml = rows
+      .map(
+        (r) => `
+        <tr>
+          <td style="font-weight:bold">${r.studentName}</td>
+          <td>${r.parentName}</td>
+          <td dir="ltr" style="text-align:right">${r.parentPhone}</td>
+          <td>${r.cycle}</td>
+          <td>${r.total.toLocaleString("en-US")} ر.س</td>
+          <td style="color:#1B5DA6;font-weight:bold">${r.paid.toLocaleString("en-US")} ر.س</td>
+          <td style="color:#E85D2A;font-weight:bold">${r.remaining.toLocaleString("en-US")} ر.س</td>
+        </tr>`
+      )
+      .join("");
+
+    const printWindow = window.open("", "_blank", "width=1100,height=780");
+    if (!printWindow) return;
+
+    printWindow.document.write(`
+      <!doctype html>
+      <html lang="ar" dir="rtl">
+        <head>
+          <meta charset="utf-8" />
+          <title>كشف جميع الطلاب والاشتراكات</title>
+          <style>
+            body { font-family: Arial, sans-serif; color: #111827; padding: 28px; direction: rtl; }
+            .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1B5DA6; padding-bottom: 14px; margin-bottom: 18px; }
+            .header h1 { margin: 0; font-size: 20px; color: #1B5DA6; }
+            .header p { margin: 4px 0 0; font-size: 12px; color: #475569; }
+            table { width: 100%; border-collapse: collapse; font-size: 11px; }
+            th, td { border: 1px solid #CBD5E1; padding: 7px 8px; text-align: right; }
+            th { background: #F1F5F9; font-weight: bold; }
+            .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 18px; }
+            .box { border: 1px solid #CBD5E1; border-radius: 8px; padding: 10px; background: #F8FAFC; text-align: center; font-size: 12px; }
+            .box strong { display: block; font-size: 15px; margin-top: 4px; }
+            .footer { margin-top: 48px; display: flex; justify-content: space-between; font-size: 12px; border-top: 1px solid #CBD5E1; padding-top: 16px; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <div>
+              <h1>${settings.schoolName}</h1>
+              <p>${settings.address ?? ""} | الإدارة: ${settings.fleetSupervisorPhone} | المحاسبة: ${settings.accountingPhone}</p>
+            </div>
+            <div style="text-align:left">
+              <strong>كشف جميع الطلاب والاشتراكات</strong>
+              <p>العدد الإجمالي: ${rows.length} طالب</p>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>اسم الطالب</th>
+                <th>اسم ولي الأمر</th>
+                <th>رقم هاتف ولي الأمر</th>
+                <th>نوع الاشتراك</th>
+                <th>قيمة الاشتراك</th>
+                <th>المدفوع</th>
+                <th>المتبقي</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml || `<tr><td colspan="7" style="text-align:center">لا توجد بيانات مسجلة.</td></tr>`}
+            </tbody>
+          </table>
+
+          <div class="summary">
+            <div class="box">إجمالي العقود<strong>${totalSum.toLocaleString("en-US")} ر.س</strong></div>
+            <div class="box">إجمالي المدفوع<strong style="color:#1B5DA6">${paidSum.toLocaleString("en-US")} ر.س</strong></div>
+            <div class="box">إجمالي المتبقي<strong style="color:#E85D2A">${remSum.toLocaleString("en-US")} ر.س</strong></div>
+          </div>
+
+          <div class="footer">
+            <div>توقيع المحاسب: ______________________</div>
+            <div>اعتماد المدير العام: ______________________</div>
+            <div>تاريخ الطباعة: ${todayISO}</div>
+          </div>
+          <script>window.onload = function(){ window.print(); }</script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
   };
 
   if (!isHydrated) {
@@ -1297,6 +1417,7 @@ function AdminDashboardInner() {
                   id: `${sub.id}-${st.id}`,
                   studentName: st.fullName,
                   parentName: sub.parentName,
+                  parentPhone: sub.primaryPhone,
                   cycle:
                     BILLING_CYCLE_LABELS[sub.billingCycle] || sub.billingCycle,
                   total: sub.totalAmount,
@@ -1310,9 +1431,19 @@ function AdminDashboardInner() {
               );
               return (
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs space-y-4">
-                  <h2 className="border-b border-slate-200 pb-3 text-base font-bold text-[#0A192F]">
-                    كشف جميع الطلاب والاشتراكات ({allRows.length})
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                    <h2 className="text-base font-bold text-[#0A192F]">
+                      كشف جميع الطلاب والاشتراكات ({allRows.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => handlePrintAllStudents(allRows)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#111827] px-4 py-2 text-xs font-bold text-white hover:bg-[#1B5DA6]"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      <span>طباعة الكشف بالكامل</span>
+                    </button>
+                  </div>
 
                   {/* Mobile Cards */}
                   <div className="space-y-3 md:hidden">
@@ -1327,7 +1458,10 @@ function AdminDashboardInner() {
                               {row.studentName}
                             </p>
                             <p className="text-xs text-slate-600">
-                              {row.parentName}
+                              {row.parentName} •{" "}
+                              <span dir="ltr" className="tabular-nums">
+                                {row.parentPhone}
+                              </span>
                             </p>
                           </div>
                           <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
@@ -1365,6 +1499,7 @@ function AdminDashboardInner() {
                         <tr className="border-b border-slate-200 text-slate-500">
                           <th className="py-3 font-semibold">اسم الطالب</th>
                           <th className="py-3 font-semibold">ولي الأمر</th>
+                          <th className="py-3 font-semibold">رقم هاتف ولي الأمر</th>
                           <th className="py-3 font-semibold">نوع الاشتراك</th>
                           <th className="py-3 font-semibold">قيمة الاشتراك</th>
                           <th className="py-3 font-semibold">المدفوع</th>
@@ -1379,6 +1514,12 @@ function AdminDashboardInner() {
                             </td>
                             <td className="py-3 text-slate-700">
                               {row.parentName}
+                            </td>
+                            <td
+                              dir="ltr"
+                              className="py-3 text-right tabular-nums text-slate-600"
+                            >
+                              {row.parentPhone}
                             </td>
                             <td className="py-3">
                               <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
@@ -2324,7 +2465,7 @@ function AdminDashboardInner() {
               </div>
             )}
 
-            {/* 4. FINANCE, BALANCES, EXPENSES, CUSTODY, TRANSFERS, CASH & OVERDUE */}
+            {/* 4. FINANCE, BALANCES, EXPENSES, CUSTODY, PAYROLL, TRANSFERS, CASH & OVERDUE */}
             {(activeSection === "finance" || effectiveRole === "accountant") && (
               <div className="space-y-6">
                 {effectiveRole === "general_manager" && (
@@ -2521,6 +2662,7 @@ function AdminDashboardInner() {
                 {financeSubTab === "balances" && <AdminBalancesPanel />}
                 {financeSubTab === "expenses" && <AdminExpensesPanel />}
                 {financeSubTab === "custody" && <AdminCustodyPanel />}
+                {financeSubTab === "payroll" && <AdminPayrollPanel />}
 
                 {financeSubTab === "transfers_receipts" && (
                   <div className="space-y-6">
