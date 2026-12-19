@@ -303,6 +303,8 @@ export interface ExpenseRecord {
   bankName: string;
   date: string;
   note: string;
+  busPlateNumber?: string;
+  invoiceNumber?: string;
   receiptImageUrl?: string;
   createdAt: string;
   recordedBy: string;
@@ -318,6 +320,8 @@ export interface CustodyRecord {
   bankName: string;
   givenDate: string;
   note?: string;
+  busPlateNumber?: string;
+  invoiceNumber?: string;
   status: CustodyStatus;
   remainingReturnedAmount?: number;
   spentAmount?: number;
@@ -325,5 +329,66 @@ export interface CustodyRecord {
   settlementNote?: string;
   invoiceImageUrls?: string[];
   createdAt: string;
+  recordedBy: string;
+}
+
+/* ==================== مسيرات الرواتب الشهرية ==================== */
+
+export interface EmployeeRecord {
+  id: string;
+  fullName: string;
+  role: string;
+  phone: string;
+  nationalId: string;
+  startDate: string;
+  baseSalary: number;
+  allowances?: number;
+  bankName?: string;
+  iban?: string;
+  assignedBusPlate?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export type PayrollAbsenceType = "excused" | "unexcused";
+
+export interface PayrollAbsenceRecord {
+  id: string;
+  employeeId: string;
+  month: string; // YYYY-MM
+  date: string; // YYYY-MM-DD
+  type: PayrollAbsenceType;
+  deductionAmount: number;
+  reason: string;
+  updatedAt: string;
+  recordedBy: string;
+}
+
+export interface PayrollEntry {
+  employeeId: string;
+  employeeName: string;
+  role: string;
+  baseSalary: number;
+  allowances: number;
+  excusedDays: number;
+  unexcusedDays: number;
+  deductionAmount: number;
+  deductionReasons: string[];
+  netSalary: number;
+}
+
+export interface PayrollRun {
+  id: string;
+  month: string; // YYYY-MM
+  bankId: string;
+  bankName: string;
+  paymentDate: string; // YYYY-MM-DD
+  deliveredBy: string;
+  totalBaseSalary: number;
+  totalAllowances: number;
+  totalDeductions: number;
+  totalNetPaid: number;
+  entries: PayrollEntry[];
+  approvedAt: string;
   recordedBy: string;
 }
