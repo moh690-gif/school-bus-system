@@ -25,6 +25,7 @@ import {
   BusInfo,
   CustodyRecord,
   DriverBoardingStatus,
+  EmployeeRecord,
   ExpenseRecord,
   InstallmentRequest,
   InstitutionalSettings,
@@ -33,6 +34,10 @@ import {
   ParentNotification,
   PaymentMethod,
   PaymentMethodConfig,
+  PayrollAbsenceRecord,
+  PayrollAbsenceType,
+  PayrollEntry,
+  PayrollRun,
   PromoCode,
   SiteContentConfig,
   StudentRecord,
@@ -125,6 +130,9 @@ interface CoreConfigState {
   promoCodes: PromoCode[];
   expenses: ExpenseRecord[];
   custodies: CustodyRecord[];
+  employees: EmployeeRecord[];
+  payrollAbsences: PayrollAbsenceRecord[];
+  payrollRuns: PayrollRun[];
   locationRequests: LocationChangeRequest[];
   installmentRequests: InstallmentRequest[];
   parentNotifications: ParentNotification[];
@@ -216,6 +224,9 @@ interface SchoolBusContextValue {
   promoCodes: PromoCode[];
   expenses: ExpenseRecord[];
   custodies: CustodyRecord[];
+  employees: EmployeeRecord[];
+  payrollAbsences: PayrollAbsenceRecord[];
+  payrollRuns: PayrollRun[];
   subscriptions: Subscription[];
   locationRequests: LocationChangeRequest[];
   installmentRequests: InstallmentRequest[];
@@ -248,6 +259,8 @@ interface SchoolBusContextValue {
     bankId: string;
     date: string;
     note: string;
+    busPlateNumber?: string;
+    invoiceNumber?: string;
     receiptImageUrl?: string;
   }) => void;
   deleteExpense: (expenseId: string) => void;
@@ -257,15 +270,46 @@ interface SchoolBusContextValue {
     bankId: string;
     givenDate: string;
     note?: string;
+    busPlateNumber?: string;
+    invoiceNumber?: string;
   }) => void;
   settleCustody: (input: {
     custodyId: string;
     remainingReturnedAmount: number;
     settledDate: string;
     settlementNote?: string;
+    busPlateNumber?: string;
+    invoiceNumber?: string;
     invoiceImageUrls?: string[];
   }) => void;
   deleteCustody: (custodyId: string) => void;
+  // Payroll
+  addEmployee: (input: Omit<EmployeeRecord, "id" | "createdAt" | "active">) => void;
+  updateEmployee: (emp: EmployeeRecord) => void;
+  deleteEmployee: (employeeId: string) => void;
+  recordPayrollAbsence: (input: {
+    employeeId: string;
+    month: string;
+    date: string;
+    type: PayrollAbsenceType;
+    deductionAmount: number;
+    reason: string;
+  }) => void;
+  updatePayrollAbsence: (input: {
+    id: string;
+    type: PayrollAbsenceType;
+    deductionAmount: number;
+    reason: string;
+  }) => void;
+  deletePayrollAbsence: (absenceId: string) => void;
+  approveAndPayPayroll: (input: {
+    month: string;
+    bankId: string;
+    paymentDate: string;
+    deliveredBy: string;
+    entries: PayrollEntry[];
+  }) => PayrollRun;
+  // Staff & Credentials
   updateStaffCredentials: (
     target: "generalManager" | "accountant" | "driver",
     username: string,
@@ -380,6 +424,9 @@ const getDefaultCoreState = (): CoreConfigState => ({
   promoCodes: [],
   expenses: [],
   custodies: [],
+  employees: [],
+  payrollAbsences: [],
+  payrollRuns: [],
   locationRequests: INITIAL_LOCATION_REQUESTS,
   installmentRequests: INITIAL_INSTALLMENT_REQUESTS,
   parentNotifications: INITIAL_PARENT_NOTIFICATIONS,
@@ -503,6 +550,11 @@ function normalizeCoreState(
     promoCodes: Array.isArray(parsed.promoCodes) ? parsed.promoCodes : [],
     expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
     custodies: Array.isArray(parsed.custodies) ? parsed.custodies : [],
+    employees: Array.isArray(parsed.employees) ? parsed.employees : [],
+    payrollAbsences: Array.isArray(parsed.payrollAbsences)
+      ? parsed.payrollAbsences
+      : [],
+    payrollRuns: Array.isArray(parsed.payrollRuns) ? parsed.payrollRuns : [],
     locationRequests: (parsed.locationRequests ?? []).map((req) => ({
       ...req,
       newDoorImageUrl: migrateLegacyImagePath(req.newDoorImageUrl),
@@ -976,6 +1028,8 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       bankId: string;
       date: string;
       note: string;
+      busPlateNumber?: string;
+      invoiceNumber?: string;
       receiptImageUrl?: string;
     }) => {
       const amt = Math.round(Number(input.amount) || 0);
@@ -995,6 +1049,12 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         bankName: bank?.bankName ?? "حساب بنكي",
         date: sanitizeText(input.date, 20) || getRiyadhDateISO(),
         note: sanitizeText(input.note, 240) || "مصروف تشغيلي",
+        busPlateNumber: input.busPlateNumber
+          ? sanitizeText(input.busPlateNumber, 40)
+          : undefined,
+        invoiceNumber: input.invoiceNumber
+          ? sanitizeText(input.invoiceNumber, 60)
+          : undefined,
         receiptImageUrl: isSafeImageUrl(input.receiptImageUrl)
           ? input.receiptImageUrl
           : undefined,
@@ -1028,6 +1088,8 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       bankId: string;
       givenDate: string;
       note?: string;
+      busPlateNumber?: string;
+      invoiceNumber?: string;
     }) => {
       const amt = Math.round(Number(input.amount) || 0);
       const cleanName = sanitizeText(input.recipientName, 120);
@@ -1048,6 +1110,12 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
         bankName: bank?.bankName ?? "حساب بنكي",
         givenDate: sanitizeText(input.givenDate, 20) || getRiyadhDateISO(),
         note: input.note ? sanitizeText(input.note, 240) : undefined,
+        busPlateNumber: input.busPlateNumber
+          ? sanitizeText(input.busPlateNumber, 40)
+          : undefined,
+        invoiceNumber: input.invoiceNumber
+          ? sanitizeText(input.invoiceNumber, 60)
+          : undefined,
         status: "open",
         createdAt: new Date().toISOString(),
         recordedBy: recorderLabel,
@@ -1067,6 +1135,8 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       remainingReturnedAmount: number;
       settledDate: string;
       settlementNote?: string;
+      busPlateNumber?: string;
+      invoiceNumber?: string;
       invoiceImageUrls?: string[];
     }) => {
       commitCoreUpdate((prev) => ({
@@ -1090,6 +1160,14 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
             settlementNote: input.settlementNote
               ? sanitizeText(input.settlementNote, 240)
               : undefined,
+            busPlateNumber:
+              input.busPlateNumber !== undefined
+                ? sanitizeText(input.busPlateNumber, 40) || undefined
+                : c.busPlateNumber,
+            invoiceNumber:
+              input.invoiceNumber !== undefined
+                ? sanitizeText(input.invoiceNumber, 60) || undefined
+                : c.invoiceNumber,
             invoiceImageUrls: safeUrls.length > 0 ? safeUrls : c.invoiceImageUrls,
           };
         }),
@@ -1106,6 +1184,196 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       }));
     },
     [commitCoreUpdate]
+  );
+
+  // ========= PAYROLL (مسيرات الرواتب الشهرية) =========
+  const addEmployee = useCallback(
+    (input: Omit<EmployeeRecord, "id" | "createdAt" | "active">) => {
+      const cleanName = sanitizeText(input.fullName, 120);
+      if (!cleanName) return;
+
+      const newEmp: EmployeeRecord = {
+        id: `emp-${Date.now()}`,
+        fullName: cleanName,
+        role: sanitizeText(input.role, 80) || "موظف",
+        phone: normalizeSaudiPhone(input.phone) || sanitizeText(input.phone, 30),
+        nationalId: sanitizeText(input.nationalId, 30),
+        startDate: sanitizeText(input.startDate, 20) || getRiyadhDateISO(),
+        baseSalary: Math.max(0, Math.round(Number(input.baseSalary) || 0)),
+        allowances: Math.max(0, Math.round(Number(input.allowances) || 0)),
+        bankName: input.bankName ? sanitizeText(input.bankName, 80) : undefined,
+        iban: input.iban
+          ? sanitizeText(input.iban, 40).toUpperCase().replace(/\s+/g, "")
+          : undefined,
+        assignedBusPlate: input.assignedBusPlate
+          ? sanitizeText(input.assignedBusPlate, 40)
+          : undefined,
+        active: true,
+        createdAt: new Date().toISOString(),
+      };
+
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        employees: [newEmp, ...(prev.employees ?? [])],
+      }));
+    },
+    [commitCoreUpdate]
+  );
+
+  const updateEmployee = useCallback(
+    (emp: EmployeeRecord) => {
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        employees: (prev.employees ?? []).map((e) => (e.id === emp.id ? emp : e)),
+      }));
+    },
+    [commitCoreUpdate]
+  );
+
+  const deleteEmployee = useCallback(
+    (employeeId: string) => {
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        employees: (prev.employees ?? []).filter((e) => e.id !== employeeId),
+      }));
+    },
+    [commitCoreUpdate]
+  );
+
+  const recordPayrollAbsence = useCallback(
+    (input: {
+      employeeId: string;
+      month: string;
+      date: string;
+      type: PayrollAbsenceType;
+      deductionAmount: number;
+      reason: string;
+    }) => {
+      const recorderLabel =
+        adminAuth?.activeViewRole === "accountant" || adminAuth?.role === "accountant"
+          ? "المحاسب المالي"
+          : "المدير العام";
+
+      const newAbsence: PayrollAbsenceRecord = {
+        id: `pabs-${Date.now()}`,
+        employeeId: input.employeeId,
+        month: sanitizeText(input.month, 10) || getRiyadhDateISO().slice(0, 7),
+        date: sanitizeText(input.date, 20) || getRiyadhDateISO(),
+        type: input.type,
+        deductionAmount:
+          input.type === "unexcused"
+            ? Math.max(0, Math.round(Number(input.deductionAmount) || 0))
+            : 0,
+        reason:
+          sanitizeText(input.reason, 220) ||
+          (input.type === "excused" ? "غياب بعذر مقبول" : "غياب بدون عذر"),
+        updatedAt: new Date().toISOString(),
+        recordedBy: recorderLabel,
+      };
+
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        payrollAbsences: [newAbsence, ...(prev.payrollAbsences ?? [])],
+      }));
+    },
+    [adminAuth, commitCoreUpdate]
+  );
+
+  const updatePayrollAbsence = useCallback(
+    (input: {
+      id: string;
+      type: PayrollAbsenceType;
+      deductionAmount: number;
+      reason: string;
+    }) => {
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        payrollAbsences: (prev.payrollAbsences ?? []).map((abs) => {
+          if (abs.id !== input.id) return abs;
+          return {
+            ...abs,
+            type: input.type,
+            deductionAmount:
+              input.type === "unexcused"
+                ? Math.max(0, Math.round(Number(input.deductionAmount) || 0))
+                : 0,
+            reason: sanitizeText(input.reason, 220) || abs.reason,
+            updatedAt: new Date().toISOString(),
+          };
+        }),
+      }));
+    },
+    [commitCoreUpdate]
+  );
+
+  const deletePayrollAbsence = useCallback(
+    (absenceId: string) => {
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        payrollAbsences: (prev.payrollAbsences ?? []).filter(
+          (a) => a.id !== absenceId
+        ),
+      }));
+    },
+    [commitCoreUpdate]
+  );
+
+  const approveAndPayPayroll = useCallback(
+    (input: {
+      month: string;
+      bankId: string;
+      paymentDate: string;
+      deliveredBy: string;
+      entries: PayrollEntry[];
+    }): PayrollRun => {
+      const banks = coreRef.current.settings.bankAccounts ?? INITIAL_BANK_ACCOUNTS;
+      const bank = banks.find((b) => b.id === input.bankId);
+      const recorderLabel =
+        adminAuth?.activeViewRole === "accountant" || adminAuth?.role === "accountant"
+          ? "المحاسب المالي"
+          : "المدير العام";
+
+      const totalBaseSalary = input.entries.reduce(
+        (s, e) => s + (Number(e.baseSalary) || 0),
+        0
+      );
+      const totalAllowances = input.entries.reduce(
+        (s, e) => s + (Number(e.allowances) || 0),
+        0
+      );
+      const totalDeductions = input.entries.reduce(
+        (s, e) => s + (Number(e.deductionAmount) || 0),
+        0
+      );
+      const totalNetPaid = input.entries.reduce(
+        (s, e) => s + (Number(e.netSalary) || 0),
+        0
+      );
+
+      const newRun: PayrollRun = {
+        id: `payrun-${Date.now()}`,
+        month: sanitizeText(input.month, 10),
+        bankId: input.bankId,
+        bankName: bank?.bankName ?? "حساب بنكي",
+        paymentDate: sanitizeText(input.paymentDate, 20) || getRiyadhDateISO(),
+        deliveredBy: sanitizeText(input.deliveredBy, 120) || recorderLabel,
+        totalBaseSalary,
+        totalAllowances,
+        totalDeductions,
+        totalNetPaid,
+        entries: input.entries,
+        approvedAt: new Date().toISOString(),
+        recordedBy: recorderLabel,
+      };
+
+      commitCoreUpdate((prev) => ({
+        ...prev,
+        payrollRuns: [newRun, ...(prev.payrollRuns ?? [])],
+      }));
+
+      return newRun;
+    },
+    [adminAuth, commitCoreUpdate]
   );
 
   const validatePromoCode = useCallback(
@@ -2615,6 +2883,9 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       promoCodes: coreState.promoCodes,
       expenses: coreState.expenses,
       custodies: coreState.custodies,
+      employees: coreState.employees,
+      payrollAbsences: coreState.payrollAbsences,
+      payrollRuns: coreState.payrollRuns,
       subscriptions,
       locationRequests: coreState.locationRequests,
       installmentRequests: coreState.installmentRequests,
@@ -2643,6 +2914,13 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       addCustody,
       settleCustody,
       deleteCustody,
+      addEmployee,
+      updateEmployee,
+      deleteEmployee,
+      recordPayrollAbsence,
+      updatePayrollAbsence,
+      deletePayrollAbsence,
+      approveAndPayPayroll,
       updateStaffCredentials,
       updateParentCredentials,
       markAllParentNotificationsRead,
@@ -2705,6 +2983,13 @@ export function SchoolBusProvider({ children }: { children: React.ReactNode }) {
       addCustody,
       settleCustody,
       deleteCustody,
+      addEmployee,
+      updateEmployee,
+      deleteEmployee,
+      recordPayrollAbsence,
+      updatePayrollAbsence,
+      deletePayrollAbsence,
+      approveAndPayPayroll,
       updateStaffCredentials,
       updateParentCredentials,
       markAllParentNotificationsRead,
