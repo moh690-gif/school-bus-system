@@ -2,6 +2,8 @@ export type AdminRole = "general_manager" | "accountant";
 
 export type BillingCycle = "monthly" | "term" | "annual";
 
+export type TripDirection = "round_trip" | "morning_only" | "return_only";
+
 export type PaymentMethod =
   | "bank_transfer"
   | "apple_pay"
@@ -10,7 +12,13 @@ export type PaymentMethod =
   | "cash_48h"
   | "deferred_end_month";
 
-export type AbsenceType = "none" | "morning" | "afternoon" | "full_day";
+export type AbsenceType =
+  | "none"
+  | "morning"
+  | "afternoon"
+  | "full_day"
+  | "morning_only"
+  | "return_only";
 
 export type DriverBoardingStatus =
   | "waiting"
@@ -36,16 +44,25 @@ export interface PaymentMethodConfig {
   label: string;
   description: string;
   details?: string;
+  requiresReceipt?: boolean;
   active: boolean;
 }
 
 export interface InstitutionalSettings {
   schoolName: string;
+  platformName?: string;
+  fleetSupervisorName?: string;
   fleetSupervisorPhone: string;
   accountingPhone: string;
   whatsappNumber: string;
   address?: string;
+  mapsUrl?: string;
+  morningWindow?: string;
+  returnWindow?: string;
   logoUrl?: string;
+  bankName?: string;
+  accountHolder?: string;
+  iban?: string;
   social: {
     x: string;
     instagram: string;
@@ -128,6 +145,10 @@ export interface PackageTier {
   id: string;
   name: string;
   tagline: string;
+  tripDirection?: TripDirection;
+  neighborhoods?: string[];
+  badgeText?: string;
+  active?: boolean;
   monthlyPrice: number;
   termPrice: number;
   annualPrice: number;
@@ -139,9 +160,13 @@ export interface PackageTier {
 export interface BusInfo {
   id: string;
   busNumber: string;
+  plateNumber?: string;
+  routeZone?: string;
   driverName: string;
   driverPhone: string;
-  capacity: number;
+  capacity?: number;
+  maxCapacity?: number;
+  active?: boolean;
   routeDescription: string;
   neighborhoods?: string[];
 }
