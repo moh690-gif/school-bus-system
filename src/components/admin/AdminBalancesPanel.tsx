@@ -78,7 +78,6 @@ export function AdminBalancesPanel() {
           ملخص مباشر للإيرادات المحصّلة والمصروفات والعُهد المسحوبة من كل حساب بنكي.
         </p>
 
-        {/* 3 مؤشرات علوية */}
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-2xl border border-[#1B5DA6]/20 bg-[#EFF6FF] p-4">
             <div className="flex items-center justify-between text-[#1B5DA6]">
@@ -119,7 +118,6 @@ export function AdminBalancesPanel() {
         </div>
       </div>
 
-      {/* بطاقات البنوك المدخلة */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {bankCards.map(
           ({ bank, bankIncome, bankExpenses, bankCustodyOut, balance }) => (
