@@ -99,6 +99,51 @@ const AdminPaymentSettingsPanel = dynamic(
   }
 );
 
+const AdminBalancesPanel = dynamic(
+  () =>
+    import("@/components/admin/AdminBalancesPanel").then(
+      (m) => m.AdminBalancesPanel
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        جاري تحميل الأرصدة والتدفق المالي...
+      </div>
+    ),
+  }
+);
+
+const AdminExpensesPanel = dynamic(
+  () =>
+    import("@/components/admin/AdminExpensesPanel").then(
+      (m) => m.AdminExpensesPanel
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        جاري تحميل سجل المصروفات...
+      </div>
+    ),
+  }
+);
+
+const AdminCustodyPanel = dynamic(
+  () =>
+    import("@/components/admin/AdminCustodyPanel").then(
+      (m) => m.AdminCustodyPanel
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        جاري تحميل العُهد المالية...
+      </div>
+    ),
+  }
+);
+
 const LeafletMapPicker = dynamic(
   () => import("@/components/LeafletMapPicker"),
   {
@@ -116,6 +161,7 @@ type ManagerSection =
   | "requests"
   | "buses"
   | "finance"
+  | "payment_settings"
   | "location_changes"
   | "packages"
   | "promos";
@@ -123,10 +169,13 @@ type ManagerSection =
 type RequestsSubTab = "pending" | "approved" | "rejected" | "importer";
 type FinanceSubTab =
   | "financial_overview"
+  | "balances"
+  | "expenses"
+  | "custody"
   | "transfers_receipts"
   | "cash_payments"
-  | "overdue_ledger"
-  | "payment_settings";
+  | "overdue_ledger";
+type CollectionSubTab = "overdue" | "all_students";
 type PackagesSubTab = "packages_list" | "site_cms";
 
 const ELECTRONIC_PAYMENT_METHODS: PaymentMethod[] = [
@@ -145,11 +194,18 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   deferred_end_month: "سداد مؤجل",
 };
 
+const BILLING_CYCLE_LABELS: Record<BillingCycle, string> = {
+  monthly: "شهري",
+  term: "فصلي",
+  annual: "سنوي",
+};
+
 const MANAGER_TABS: Array<{ id: ManagerSection; label: string }> = [
   { id: "overview", label: "النظرة العامة والإحصائيات" },
   { id: "requests", label: "طلبات الاشتراك والاعتماد" },
   { id: "buses", label: "إدارة الحافلات وتوزيع الطلاب" },
   { id: "finance", label: "المالية والحوالات والمتأخرين" },
+  { id: "payment_settings", label: "البنوك وطرق الدفع" },
   { id: "location_changes", label: "طلبات تحديث المواقع" },
   { id: "packages", label: "إدارة الباقات والأحياء" },
   { id: "promos", label: "كوبونات الخصم" },
@@ -157,10 +213,12 @@ const MANAGER_TABS: Array<{ id: ManagerSection; label: string }> = [
 
 const ACCOUNTANT_SUBTABS: Array<{ id: FinanceSubTab; label: string }> = [
   { id: "financial_overview", label: "النظرة المالية العامة" },
+  { id: "balances", label: "الأرصدة والتدفق المالي" },
+  { id: "expenses", label: "المصروفات" },
+  { id: "custody", label: "العُهد المالية" },
   { id: "transfers_receipts", label: "مراجعة الحوالات والإيصالات" },
   { id: "cash_payments", label: "تسجيل دفعات الكاش" },
   { id: "overdue_ledger", label: "كشف المتأخرين والمؤجل" },
-  { id: "payment_settings", label: "البنوك وطرق الدفع" },
 ];
 
 const PAGE_SIZE = 8;
@@ -307,6 +365,13 @@ function AdminDashboardInner() {
   const effectiveRole: AdminRole =
     adminAuth?.role === "accountant" ? "accountant" : activeAdminRole;
 
+  const [viewMode, setViewMode] = useState<
+    "general_manager" | "accountant" | "collection"
+  >(effectiveRole === "accountant" ? "accountant" : "general_manager");
+  const [collectionSubTab, setCollectionSubTab] =
+    useState<CollectionSubTab>("overdue");
+  const [collectionPage, setCollectionPage] = useState(1);
+
   const [activeSection, setActiveSection] = useState<ManagerSection>(
     effectiveRole === "accountant" ? "finance" : "overview"
   );
@@ -324,11 +389,13 @@ function AdminDashboardInner() {
   useEffect(() => {
     setRequestsPage(1);
     setFinancePage(1);
-  }, [searchQuery, activeSection, requestsSubTab, financeSubTab]);
+    setCollectionPage(1);
+  }, [searchQuery, activeSection, requestsSubTab, financeSubTab, collectionSubTab]);
 
   useEffect(() => {
     if (effectiveRole === "accountant") {
       setActiveSection("finance");
+      setViewMode("accountant");
     }
   }, [effectiveRole]);
 
@@ -866,7 +933,9 @@ function AdminDashboardInner() {
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 md:flex-row md:items-center">
         <div>
           <span className="inline-block rounded-full bg-[#EFF6FF] px-3 py-0.5 text-xs font-semibold text-[#1B5DA6]">
-            {effectiveRole === "accountant"
+            {viewMode === "collection"
+              ? "بوابة التحصيل والمتابعة — CDS"
+              : effectiveRole === "accountant"
               ? "صلاحية المحاسب المالي — CDS"
               : "صلاحية المدير العام الشاملة — CDS"}
           </span>
@@ -880,16 +949,25 @@ function AdminDashboardInner() {
             <div className="inline-flex rounded-full border border-slate-200 bg-white p-1 shadow-xs">
               {(
                 [
-                  { role: "general_manager", label: "مدير عام" },
-                  { role: "accountant", label: "محاسب" },
-                ] as Array<{ role: AdminRole; label: string }>
+                  { id: "general_manager", label: "مدير عام" },
+                  { id: "accountant", label: "محاسب" },
+                  { id: "collection", label: "التحصيل" },
+                ] as const
               ).map((item) => {
-                const active = activeAdminRole === item.role;
+                const active = viewMode === item.id;
                 return (
                   <button
-                    key={item.role}
+                    key={item.id}
                     type="button"
-                    onClick={() => setActiveAdminRole(item.role)}
+                    onClick={() => {
+                      setViewMode(item.id);
+                      if (
+                        item.id === "general_manager" ||
+                        item.id === "accountant"
+                      ) {
+                        setActiveAdminRole(item.id);
+                      }
+                    }}
                     className={`relative rounded-full px-5 py-2 text-xs font-semibold transition-colors ${
                       active ? "text-white" : "text-slate-600 hover:text-[#0A192F]"
                     }`}
@@ -926,6 +1004,8 @@ function AdminDashboardInner() {
           <button
             type="button"
             onClick={() => {
+              setViewMode("general_manager");
+              setActiveAdminRole("general_manager");
               setActiveSection("packages");
               setPackagesSubTab("site_cms");
               setMobileScreen("detail");
@@ -991,6 +1071,7 @@ function AdminDashboardInner() {
               setSearchQuery(e.target.value);
               setRequestsPage(1);
               setFinancePage(1);
+              setCollectionPage(1);
             }}
             placeholder="ابحث سريعاً باسم الطالب، اسم ولي الأمر، رقم الجوال، الحي، رقم الحافلة، الكوبون، أو المرجع..."
             className="w-full rounded-full border border-slate-200 bg-white py-3 pr-11 pl-24 text-xs sm:text-sm text-[#111827] shadow-xs focus:border-[#1B5DA6] focus:outline-none"
@@ -1006,6 +1087,7 @@ function AdminDashboardInner() {
                   setSearchQuery("");
                   setRequestsPage(1);
                   setFinancePage(1);
+                  setCollectionPage(1);
                 }}
                 className="rounded-full p-1 text-slate-400 hover:text-slate-700"
                 aria-label="مسح البحث"
@@ -1017,510 +1099,903 @@ function AdminDashboardInner() {
         </div>
 
         {/* Instant Cross-Tab Search Results when on Overview */}
-        {q && activeSection === "overview" && effectiveRole === "general_manager" && (
-          <div className="rounded-2xl border border-[#1B5DA6]/30 bg-white p-4 sm:p-5 shadow-xs space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-[#0A192F]">
-                نتائج البحث الفوري لـ «{searchQuery.trim()}» (
-                {metrics.filteredAllMatches.length})
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="text-xs font-bold text-[#1B5DA6] hover:underline"
-              >
-                مسح البحث
-              </button>
-            </div>
+        {q &&
+          activeSection === "overview" &&
+          effectiveRole === "general_manager" &&
+          viewMode !== "collection" && (
+            <div className="rounded-2xl border border-[#1B5DA6]/30 bg-white p-4 sm:p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                <h3 className="text-sm font-bold text-[#0A192F]">
+                  نتائج البحث الفوري لـ «{searchQuery.trim()}» (
+                  {metrics.filteredAllMatches.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="text-xs font-bold text-[#1B5DA6] hover:underline"
+                >
+                  مسح البحث
+                </button>
+              </div>
 
-            {metrics.filteredAllMatches.length === 0 ? (
-              <p className="py-4 text-center text-xs text-slate-500">
-                لا توجد نتائج مطابقة لهذا البحث في السجلات.
-              </p>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {metrics.filteredAllMatches.slice(0, 8).map((sub) => {
-                  const assignedBusNames = sub.students
-                    .map((st) => buses.find((b) => b.id === st.busId)?.busNumber)
-                    .filter(Boolean)
-                    .join("، ");
-                  return (
-                    <div
-                      key={sub.id}
-                      className="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center"
-                    >
-                      <div className="space-y-0.5 text-xs">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-[#0A192F]">
-                            {sub.parentName}
-                          </span>
-                          <span className="rounded-full bg-[#F4F5F7] px-2 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
-                            {sub.referenceCode}
-                          </span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              sub.status === "approved"
-                                ? "bg-emerald-50 text-emerald-700"
+              {metrics.filteredAllMatches.length === 0 ? (
+                <p className="py-4 text-center text-xs text-slate-500">
+                  لا توجد نتائج مطابقة لهذا البحث في السجلات.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {metrics.filteredAllMatches.slice(0, 8).map((sub) => {
+                    const assignedBusNames = sub.students
+                      .map((st) => buses.find((b) => b.id === st.busId)?.busNumber)
+                      .filter(Boolean)
+                      .join("، ");
+                    return (
+                      <div
+                        key={sub.id}
+                        className="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center"
+                      >
+                        <div className="space-y-0.5 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[#0A192F]">
+                              {sub.parentName}
+                            </span>
+                            <span className="rounded-full bg-[#F4F5F7] px-2 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
+                              {sub.referenceCode}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                sub.status === "approved"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : sub.status === "pending_review"
+                                  ? "bg-[#FFF3EE] text-[#E85D2A]"
+                                  : "bg-red-50 text-red-700"
+                              }`}
+                            >
+                              {sub.status === "approved"
+                                ? "مقبول"
                                 : sub.status === "pending_review"
-                                ? "bg-[#FFF3EE] text-[#E85D2A]"
-                                : "bg-red-50 text-red-700"
-                            }`}
-                          >
-                            {sub.status === "approved"
-                              ? "مقبول"
-                              : sub.status === "pending_review"
-                              ? "قيد الاعتماد"
-                              : "مرفوض"}
-                          </span>
+                                ? "قيد الاعتماد"
+                                : "مرفوض"}
+                            </span>
+                          </div>
+                          <p className="text-slate-600">
+                            الأبناء:{" "}
+                            {sub.students.map((st) => st.fullName).join("، ")}
+                          </p>
+                          <p className="text-[11px] text-slate-500 tabular-nums">
+                            {sub.neighborhood} • جوال: {sub.primaryPhone}
+                            {assignedBusNames ? ` • ${assignedBusNames}` : ""}
+                          </p>
                         </div>
-                        <p className="text-slate-600">
-                          الأبناء:{" "}
-                          {sub.students.map((st) => st.fullName).join("، ")}
-                        </p>
-                        <p className="text-[11px] text-slate-500 tabular-nums">
-                          {sub.neighborhood} • جوال: {sub.primaryPhone}
-                          {assignedBusNames ? ` • ${assignedBusNames}` : ""}
-                        </p>
-                      </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveSection("requests");
-                            setRequestsSubTab(
-                              sub.status === "approved"
-                                ? "approved"
-                                : sub.status === "rejected"
-                                ? "rejected"
-                                : "pending"
-                            );
-                            setMobileScreen("detail");
-                          }}
-                          className="rounded-full border border-[#1B5DA6] px-3 py-1.5 text-[11px] font-bold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
-                        >
-                          فتح في الطلبات
-                        </button>
-                        {sub.status !== "rejected" && (
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => {
-                              setActiveSection("finance");
-                              setFinanceSubTab("financial_overview");
+                              setActiveSection("requests");
+                              setRequestsSubTab(
+                                sub.status === "approved"
+                                  ? "approved"
+                                  : sub.status === "rejected"
+                                  ? "rejected"
+                                  : "pending"
+                              );
                               setMobileScreen("detail");
                             }}
-                            className="rounded-full border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:border-[#1B5DA6]"
+                            className="rounded-full border border-[#1B5DA6] px-3 py-1.5 text-[11px] font-bold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
                           >
-                            المالية
+                            فتح في الطلبات
                           </button>
+                          {sub.status !== "rejected" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveSection("finance");
+                                setFinanceSubTab("financial_overview");
+                                setMobileScreen("detail");
+                              }}
+                              className="rounded-full border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:border-[#1B5DA6]"
+                            >
+                              المالية
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+      </div>
+
+      {/* Collection Portal (التحصيل) for General Manager */}
+      {viewMode === "collection" && adminAuth?.role === "general_manager" ? (
+        <div className="space-y-6">
+          <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setCollectionSubTab("overdue");
+                setCollectionPage(1);
+              }}
+              className={`rounded-full px-5 py-2 text-xs font-bold transition-colors ${
+                collectionSubTab === "overdue"
+                  ? "bg-[#1B5DA6] text-white"
+                  : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
+              }`}
+            >
+              كشف المتأخرين والمؤجل ({metrics.filteredOverdue.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCollectionSubTab("all_students");
+                setCollectionPage(1);
+              }}
+              className={`rounded-full px-5 py-2 text-xs font-bold transition-colors ${
+                collectionSubTab === "all_students"
+                  ? "bg-[#1B5DA6] text-white"
+                  : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
+              }`}
+            >
+              كشف جميع الطلاب والاشتراكات
+            </button>
+          </div>
+
+          {collectionSubTab === "overdue" && (
+            <div className="space-y-3">
+              {metrics.filteredOverdue.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                  لا توجد اشتراكات متأخرة أو مؤجلة السداد حالياً.
+                </div>
+              ) : (
+                metrics.filteredOverdue.map((sub) => {
+                  const remaining = Math.max(0, sub.totalAmount - sub.paidAmount);
+                  return (
+                    <div
+                      key={sub.id}
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                    >
+                      <div className="space-y-1">
+                        <h3 className="text-sm font-bold text-[#0A192F]">
+                          {sub.parentName}
+                        </h3>
+                        <p className="text-xs text-slate-600 tabular-nums">
+                          موعد الاستحقاق: {sub.deferredDate || sub.nextInstallmentDate} • جوال:{" "}
+                          {sub.primaryPhone}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-base font-bold text-[#E85D2A] tabular-nums">
+                          {remaining.toLocaleString("en-US")} ر.س
+                        </span>
+                        {remaining > 0 && (
+                          <a
+                            href={buildDay27ReminderWhatsAppUrl(sub)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#1B5DA6] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            <span>تذكير واتساب (يوم 27)</span>
+                          </a>
                         )}
                       </div>
                     </div>
                   );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+                })
+              )}
+            </div>
+          )}
 
-      {/* Main Split: Mobile Master-Detail + Desktop Sidebar */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Mobile Directory Menu */}
-        <div
-          className={`lg:hidden ${
-            mobileScreen === "menu" ? "block" : "hidden"
-          } space-y-3`}
-        >
-          <p className="text-xs font-bold text-slate-500">
-            اختر القسم لفتحه مباشرة:
-          </p>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {sidebarItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => handleSidebarClick(item.key)}
-                className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-4 text-right shadow-xs transition-colors hover:border-[#1B5DA6]"
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#1B5DA6]" />
-                  <span className="text-sm font-bold text-[#111827]">
-                    {item.label}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {item.badgeCount > 0 && (
-                    <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-bold text-[#E85D2A] tabular-nums">
-                      {item.badgeCount}
-                    </span>
-                  )}
-                  <ChevronLeft className="h-4 w-4 text-slate-400" />
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:block lg:col-span-3">
-          <nav className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-            {sidebarItems.map((item) => {
-              const active = isSidebarItemActive(item.key);
+          {collectionSubTab === "all_students" &&
+            (() => {
+              const allRows = metrics.filteredNonRejected.flatMap((sub) => {
+                const rem = Math.max(0, sub.totalAmount - sub.paidAmount);
+                return sub.students.map((st) => ({
+                  id: `${sub.id}-${st.id}`,
+                  studentName: st.fullName,
+                  parentName: sub.parentName,
+                  cycle:
+                    BILLING_CYCLE_LABELS[sub.billingCycle] || sub.billingCycle,
+                  total: sub.totalAmount,
+                  paid: sub.paidAmount,
+                  remaining: rem,
+                }));
+              });
+              const pagedRows = allRows.slice(
+                (collectionPage - 1) * PAGE_SIZE,
+                collectionPage * PAGE_SIZE
+              );
               return (
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs space-y-4">
+                  <h2 className="border-b border-slate-200 pb-3 text-base font-bold text-[#0A192F]">
+                    كشف جميع الطلاب والاشتراكات ({allRows.length})
+                  </h2>
+
+                  {/* Mobile Cards */}
+                  <div className="space-y-3 md:hidden">
+                    {pagedRows.map((row) => (
+                      <div
+                        key={row.id}
+                        className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-bold text-[#0A192F]">
+                              {row.studentName}
+                            </p>
+                            <p className="text-xs text-slate-600">
+                              {row.parentName}
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                            {row.cycle}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 rounded-xl border border-slate-200 bg-white text-center">
+                          <div className="p-2">
+                            <p className="text-[10px] text-slate-500">القيمة</p>
+                            <p className="text-xs font-bold tabular-nums">
+                              {row.total.toLocaleString("en-US")}
+                            </p>
+                          </div>
+                          <div className="p-2">
+                            <p className="text-[10px] text-slate-500">المدفوع</p>
+                            <p className="text-xs font-bold text-[#1B5DA6] tabular-nums">
+                              {row.paid.toLocaleString("en-US")}
+                            </p>
+                          </div>
+                          <div className="p-2">
+                            <p className="text-[10px] text-slate-500">المتبقي</p>
+                            <p className="text-xs font-bold text-[#E85D2A] tabular-nums">
+                              {row.remaining.toLocaleString("en-US")}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full text-right text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-slate-500">
+                          <th className="py-3 font-semibold">اسم الطالب</th>
+                          <th className="py-3 font-semibold">ولي الأمر</th>
+                          <th className="py-3 font-semibold">نوع الاشتراك</th>
+                          <th className="py-3 font-semibold">قيمة الاشتراك</th>
+                          <th className="py-3 font-semibold">المدفوع</th>
+                          <th className="py-3 font-semibold">المتبقي</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pagedRows.map((row) => (
+                          <tr key={row.id} className="hover:bg-[#F8FAFC]">
+                            <td className="py-3 font-bold text-[#0A192F]">
+                              {row.studentName}
+                            </td>
+                            <td className="py-3 text-slate-700">
+                              {row.parentName}
+                            </td>
+                            <td className="py-3">
+                              <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                                {row.cycle}
+                              </span>
+                            </td>
+                            <td className="py-3 tabular-nums">
+                              {row.total.toLocaleString("en-US")} ر.س
+                            </td>
+                            <td className="py-3 font-bold text-[#1B5DA6] tabular-nums">
+                              {row.paid.toLocaleString("en-US")} ر.س
+                            </td>
+                            <td className="py-3 font-bold text-[#E85D2A] tabular-nums">
+                              {row.remaining.toLocaleString("en-US")} ر.س
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <PaginationBar
+                    currentPage={collectionPage}
+                    totalItems={allRows.length}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={setCollectionPage}
+                  />
+                </div>
+              );
+            })()}
+        </div>
+      ) : (
+        /* Main Split: Mobile Master-Detail + Desktop Sidebar */
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Mobile Directory Menu */}
+          <div
+            className={`lg:hidden ${
+              mobileScreen === "menu" ? "block" : "hidden"
+            } space-y-3`}
+          >
+            <p className="text-xs font-bold text-slate-500">
+              اختر القسم لفتحه مباشرة:
+            </p>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {sidebarItems.map((item) => (
                 <button
                   key={item.key}
                   type="button"
                   onClick={() => handleSidebarClick(item.key)}
-                  className={`relative flex w-full items-center justify-between px-4 py-3.5 text-right text-sm font-semibold transition-colors ${
-                    active
-                      ? "bg-[#F8FAFC] text-[#1B5DA6]"
-                      : "bg-white text-slate-700 hover:bg-[#F8FAFC]"
-                  }`}
+                  className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-4 text-right shadow-xs transition-colors hover:border-[#1B5DA6]"
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="admin-sidebar-indicator"
-                      className="absolute inset-y-0 right-0 w-1.5 bg-[#E85D2A]"
-                    />
-                  )}
-                  <span>{item.label}</span>
-                  {item.badgeCount > 0 && (
-                    <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-bold text-[#E85D2A] tabular-nums">
-                      {item.badgeCount}
+                  <div className="flex items-center gap-2.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#1B5DA6]" />
+                    <span className="text-sm font-bold text-[#111827]">
+                      {item.label}
                     </span>
-                  )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {item.badgeCount > 0 && (
+                      <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-bold text-[#E85D2A] tabular-nums">
+                        {item.badgeCount}
+                      </span>
+                    )}
+                    <ChevronLeft className="h-4 w-4 text-slate-400" />
+                  </div>
                 </button>
-              );
-            })}
-          </nav>
-        </aside>
-
-        {/* Active Section Panel */}
-        <section
-          className={`lg:col-span-9 space-y-6 ${
-            mobileScreen === "detail" ? "block" : "hidden lg:block"
-          }`}
-        >
-          {/* Mobile Top Switcher Bar */}
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs lg:hidden">
-            <button
-              type="button"
-              onClick={() => setMobileScreen("menu")}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F4F5F7] px-3.5 py-2 text-xs font-bold text-[#111827]"
-            >
-              <ArrowRight className="h-3.5 w-3.5" />
-              <span>الأقسام</span>
-            </button>
-
-            <select
-              value={
-                effectiveRole === "general_manager"
-                  ? activeSection
-                  : financeSubTab
-              }
-              onChange={(e) => handleSidebarClick(e.target.value)}
-              className="w-full rounded-full border border-slate-200 bg-[#F4F5F7] px-3.5 py-2 text-xs font-bold text-[#1B5DA6] focus:outline-none"
-            >
-              {sidebarItems.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {item.label}
-                </option>
               ))}
-            </select>
+            </div>
           </div>
 
-          {/* 1. OVERVIEW */}
-          {activeSection === "overview" &&
-            effectiveRole === "general_manager" && (
-              <div className="space-y-6">
-                <div className="grid grid-cols-2 divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs md:grid-cols-4 md:divide-y-0 md:divide-x md:divide-x-reverse">
-                  <div className="p-5">
-                    <p className="text-xs text-slate-500">الاشتراكات النشطة</p>
-                    <p className="mt-1.5 text-2xl font-bold text-[#0A192F] tabular-nums">
-                      {metrics.approvedSubs.length}
-                    </p>
+          {/* Desktop Sidebar */}
+          <aside className="hidden lg:block lg:col-span-3">
+            <nav className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+              {sidebarItems.map((item) => {
+                const active = isSidebarItemActive(item.key);
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => handleSidebarClick(item.key)}
+                    className={`relative flex w-full items-center justify-between px-4 py-3.5 text-right text-sm font-semibold transition-colors ${
+                      active
+                        ? "bg-[#F8FAFC] text-[#1B5DA6]"
+                        : "bg-white text-slate-700 hover:bg-[#F8FAFC]"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="admin-sidebar-indicator"
+                        className="absolute inset-y-0 right-0 w-1.5 bg-[#E85D2A]"
+                      />
+                    )}
+                    <span>{item.label}</span>
+                    {item.badgeCount > 0 && (
+                      <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-bold text-[#E85D2A] tabular-nums">
+                        {item.badgeCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+
+          {/* Active Section Panel */}
+          <section
+            className={`lg:col-span-9 space-y-6 ${
+              mobileScreen === "detail" ? "block" : "hidden lg:block"
+            }`}
+          >
+            {/* Mobile Top Switcher Bar */}
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileScreen("menu")}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F4F5F7] px-3.5 py-2 text-xs font-bold text-[#111827]"
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+                <span>الأقسام</span>
+              </button>
+
+              <select
+                value={
+                  effectiveRole === "general_manager"
+                    ? activeSection
+                    : financeSubTab
+                }
+                onChange={(e) => handleSidebarClick(e.target.value)}
+                className="w-full rounded-full border border-slate-200 bg-[#F4F5F7] px-3.5 py-2 text-xs font-bold text-[#1B5DA6] focus:outline-none"
+              >
+                {sidebarItems.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 1. OVERVIEW */}
+            {activeSection === "overview" &&
+              effectiveRole === "general_manager" && (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-2 divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs md:grid-cols-4 md:divide-y-0 md:divide-x md:divide-x-reverse">
+                    <div className="p-5">
+                      <p className="text-xs text-slate-500">الاشتراكات النشطة</p>
+                      <p className="mt-1.5 text-2xl font-bold text-[#0A192F] tabular-nums">
+                        {metrics.approvedSubs.length}
+                      </p>
+                    </div>
+                    <div className="p-5">
+                      <p className="text-xs text-slate-500">إجمالي الطلاب المشتركين</p>
+                      <p className="mt-1.5 text-2xl font-bold text-[#0A192F] tabular-nums">
+                        {metrics.totalApprovedStudents}
+                      </p>
+                    </div>
+                    <div className="p-5">
+                      <p className="text-xs text-slate-500">طلبات قيد الاعتماد</p>
+                      <p className="mt-1.5 text-2xl font-bold text-[#E85D2A] tabular-nums">
+                        {metrics.pendingSubs.length}
+                      </p>
+                    </div>
+                    <div className="p-5">
+                      <p className="text-xs text-slate-500">الحافلات العاملة</p>
+                      <p className="mt-1.5 text-2xl font-bold text-[#1B5DA6] tabular-nums">
+                        {metrics.activeBusesCount}
+                      </p>
+                    </div>
                   </div>
-                  <div className="p-5">
-                    <p className="text-xs text-slate-500">إجمالي الطلاب المشتركين</p>
-                    <p className="mt-1.5 text-2xl font-bold text-[#0A192F] tabular-nums">
-                      {metrics.totalApprovedStudents}
-                    </p>
-                  </div>
-                  <div className="p-5">
-                    <p className="text-xs text-slate-500">طلبات قيد الاعتماد</p>
-                    <p className="mt-1.5 text-2xl font-bold text-[#E85D2A] tabular-nums">
-                      {metrics.pendingSubs.length}
-                    </p>
-                  </div>
-                  <div className="p-5">
-                    <p className="text-xs text-slate-500">الحافلات العاملة</p>
-                    <p className="mt-1.5 text-2xl font-bold text-[#1B5DA6] tabular-nums">
-                      {metrics.activeBusesCount}
-                    </p>
+
+                  <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+                    <h2 className="border-b border-slate-200 pb-3 text-base font-bold text-[#0A192F]">
+                      مؤشر استيعاب الحافلات المباشر
+                    </h2>
+                    {buses.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-slate-500">
+                        لم تتم إضافة حافلات بعد. انتقل إلى «إدارة الحافلات وتوزيع الطلاب» لإضافة أسطول المدرسة.
+                      </p>
+                    ) : (
+                      <div className="mt-4 divide-y divide-slate-200">
+                        {buses.map((bus) => {
+                          const count = metrics.approvedSubs.reduce(
+                            (acc, sub) =>
+                              acc +
+                              sub.students.filter((st) => st.busId === bus.id)
+                                .length,
+                            0
+                          );
+                          const pct = Math.min(
+                            100,
+                            Math.round((count / bus.maxCapacity) * 100)
+                          );
+                          const isFull = count >= bus.maxCapacity;
+                          return (
+                            <div
+                              key={bus.id}
+                              className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <p className="text-sm font-bold text-[#0A192F]">
+                                    {bus.busNumber} — {bus.driverName}
+                                  </p>
+                                  {isFull && (
+                                    <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold text-red-700">
+                                      ممتلئ
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-slate-500">
+                                  {bus.routeZone}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-3 sm:w-64">
+                                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+                                  <div
+                                    className={`h-full transition-all ${
+                                      isFull ? "bg-red-600" : "bg-[#1B5DA6]"
+                                    }`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <span
+                                  className={`text-xs font-bold tabular-nums ${
+                                    isFull ? "text-red-700" : "text-[#0A192F]"
+                                  }`}
+                                >
+                                  {count}/{bus.maxCapacity}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
+              )}
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-                  <h2 className="border-b border-slate-200 pb-3 text-base font-bold text-[#0A192F]">
-                    مؤشر استيعاب الحافلات المباشر
-                  </h2>
-                  {buses.length === 0 ? (
-                    <p className="py-6 text-center text-xs text-slate-500">
-                      لم تتم إضافة حافلات بعد. انتقل إلى «إدارة الحافلات وتوزيع الطلاب» لإضافة أسطول المدرسة.
-                    </p>
-                  ) : (
-                    <div className="mt-4 divide-y divide-slate-200">
-                      {buses.map((bus) => {
-                        const count = metrics.approvedSubs.reduce(
-                          (acc, sub) =>
-                            acc +
-                            sub.students.filter((st) => st.busId === bus.id)
-                              .length,
-                          0
-                        );
-                        const pct = Math.min(
-                          100,
-                          Math.round((count / bus.maxCapacity) * 100)
-                        );
-                        const isFull = count >= bus.maxCapacity;
+            {/* 2. REQUESTS, APPROVALS, REJECTED & SMART IMPORTER */}
+            {activeSection === "requests" &&
+              effectiveRole === "general_manager" && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          {
+                            id: "pending",
+                            label: `قيد الاعتماد (${metrics.filteredPending.length})`,
+                          },
+                          {
+                            id: "approved",
+                            label: `المشتركين المقبولين (${metrics.filteredApproved.length})`,
+                          },
+                          {
+                            id: "rejected",
+                            label: `المرفوضة (${metrics.filteredRejected.length})`,
+                          },
+                          {
+                            id: "importer",
+                            label: "استيراد Excel / CSV الذكي",
+                          },
+                        ] as Array<{ id: RequestsSubTab; label: string }>
+                      ).map((st) => {
+                        const active = requestsSubTab === st.id;
                         return (
-                          <div
-                            key={bus.id}
-                            className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => setRequestsSubTab(st.id)}
+                            className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
+                              active
+                                ? "bg-[#1B5DA6] text-white"
+                                : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
+                            }`}
                           >
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <p className="text-sm font-bold text-[#0A192F]">
-                                  {bus.busNumber} — {bus.driverName}
-                                </p>
-                                {isFull && (
-                                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold text-red-700">
-                                    ممتلئ
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs text-slate-500">
-                                {bus.routeZone}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-3 sm:w-64">
-                              <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200">
-                                <div
-                                  className={`h-full transition-all ${
-                                    isFull ? "bg-red-600" : "bg-[#1B5DA6]"
-                                  }`}
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                              <span
-                                className={`text-xs font-bold tabular-nums ${
-                                  isFull ? "text-red-700" : "text-[#0A192F]"
-                                }`}
-                              >
-                                {count}/{bus.maxCapacity}
-                              </span>
-                            </div>
-                          </div>
+                            {st.label}
+                          </button>
                         );
                       })}
                     </div>
-                  )}
-                </div>
-              </div>
-            )}
 
-          {/* 2. REQUESTS, APPROVALS, REJECTED & SMART IMPORTER */}
-          {activeSection === "requests" &&
-            effectiveRole === "general_manager" && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
-                  <div className="flex flex-wrap gap-2">
-                    {(
-                      [
-                        {
-                          id: "pending",
-                          label: `قيد الاعتماد (${metrics.filteredPending.length})`,
-                        },
-                        {
-                          id: "approved",
-                          label: `المشتركين المقبولين (${metrics.filteredApproved.length})`,
-                        },
-                        {
-                          id: "rejected",
-                          label: `المرفوضة (${metrics.filteredRejected.length})`,
-                        },
-                        {
-                          id: "importer",
-                          label: "استيراد Excel / CSV الذكي",
-                        },
-                      ] as Array<{ id: RequestsSubTab; label: string }>
-                    ).map((st) => {
-                      const active = requestsSubTab === st.id;
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => setRequestsSubTab(st.id)}
-                          className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
-                            active
-                              ? "bg-[#1B5DA6] text-white"
-                              : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
-                          }`}
-                        >
-                          {st.label}
-                        </button>
-                      );
-                    })}
+                    <button
+                      type="button"
+                      onClick={openManualModal}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-4 py-2 text-xs font-bold text-white hover:bg-[#D14B1A]"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>تسجيل اشتراك يدوي</span>
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={openManualModal}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-4 py-2 text-xs font-bold text-white hover:bg-[#D14B1A]"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    <span>تسجيل اشتراك يدوي</span>
-                  </button>
-                </div>
+                  {requestsSubTab === "importer" && (
+                    <SmartStudentImporter onImportValidRows={importStudentsBulk} />
+                  )}
 
-                {requestsSubTab === "importer" && (
-                  <SmartStudentImporter onImportValidRows={importStudentsBulk} />
-                )}
-
-                {requestsSubTab === "pending" && (
-                  <div className="space-y-4">
-                    {pagedPending.length === 0 ? (
-                      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                        لا توجد طلبات قيد المراجعة حالياً.
-                      </div>
-                    ) : (
-                      pagedPending.map((sub) => {
-                        const pkg = packages.find(
-                          (p) => p.id === sub.packageId
-                        );
-                        const hasMissing =
-                          Array.isArray(sub.missingFields) &&
-                          sub.missingFields.length > 0;
-                        return (
-                          <div
-                            key={sub.id}
-                            className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
-                              <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-xs font-bold text-slate-500 tabular-nums">
-                                    {sub.referenceCode}
-                                  </span>
-                                  <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#E85D2A]">
-                                    بانتظار الاعتماد
-                                  </span>
-                                  <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
-                                    {PAYMENT_METHOD_LABELS[sub.paymentMethod] || sub.paymentMethod}
-                                  </span>
-                                  {hasMissing && (
-                                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                                      ينقصه: {sub.missingFields!.join("، ")}
+                  {requestsSubTab === "pending" && (
+                    <div className="space-y-4">
+                      {pagedPending.length === 0 ? (
+                        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                          لا توجد طلبات قيد المراجعة حالياً.
+                        </div>
+                      ) : (
+                        pagedPending.map((sub) => {
+                          const pkg = packages.find(
+                            (p) => p.id === sub.packageId
+                          );
+                          const hasMissing =
+                            Array.isArray(sub.missingFields) &&
+                            sub.missingFields.length > 0;
+                          return (
+                            <div
+                              key={sub.id}
+                              className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                      {sub.referenceCode}
                                     </span>
-                                  )}
-                                  {sub.promoCode && (
-                                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                                      كوبون: {sub.promoCode} (-
-                                      {sub.promoDiscountAmount ?? 0} ر.س)
+                                    <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#E85D2A]">
+                                      بانتظار الاعتماد
                                     </span>
+                                    <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                                      {PAYMENT_METHOD_LABELS[sub.paymentMethod] ||
+                                        sub.paymentMethod}
+                                    </span>
+                                    {hasMissing && (
+                                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                                        ينقصه: {sub.missingFields!.join("، ")}
+                                      </span>
+                                    )}
+                                    {sub.promoCode && (
+                                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                                        كوبون: {sub.promoCode} (-
+                                        {sub.promoDiscountAmount ?? 0} ر.س)
+                                      </span>
+                                    )}
+                                  </div>
+                                  <h3 className="mt-1.5 text-lg font-bold text-[#0A192F]">
+                                    {sub.parentName}
+                                  </h3>
+                                  <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
+                                    {sub.neighborhood} • جوال: {sub.primaryPhone}
+                                    {sub.emergencyPhone
+                                      ? ` • طوارئ: ${sub.emergencyPhone}`
+                                      : ""}
+                                  </p>
+                                  {typeof sub.declaredTransferAmount ===
+                                    "number" && (
+                                    <p className="mt-1 text-xs font-bold text-[#1B5DA6] tabular-nums">
+                                      المبلغ المحوّل المصرّح به:{" "}
+                                      {sub.declaredTransferAmount.toLocaleString(
+                                        "en-US"
+                                      )}{" "}
+                                      ر.س • المتبقي المتوقع:{" "}
+                                      {Math.max(
+                                        0,
+                                        sub.totalAmount -
+                                          sub.declaredTransferAmount
+                                      ).toLocaleString("en-US")}{" "}
+                                      ر.س
+                                    </p>
                                   )}
                                 </div>
-                                <h3 className="mt-1.5 text-lg font-bold text-[#0A192F]">
-                                  {sub.parentName}
-                                </h3>
-                                <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
-                                  {sub.neighborhood} • جوال: {sub.primaryPhone}
-                                  {sub.emergencyPhone
-                                    ? ` • طوارئ: ${sub.emergencyPhone}`
-                                    : ""}
-                                </p>
-                                {typeof sub.declaredTransferAmount ===
-                                  "number" && (
-                                  <p className="mt-1 text-xs font-bold text-[#1B5DA6] tabular-nums">
-                                    المبلغ المحوّل المصرّح به:{" "}
-                                    {sub.declaredTransferAmount.toLocaleString(
-                                      "en-US"
-                                    )}{" "}
-                                    ر.س • المتبقي المتوقع:{" "}
-                                    {Math.max(
-                                      0,
-                                      sub.totalAmount -
-                                        sub.declaredTransferAmount
-                                    ).toLocaleString("en-US")}{" "}
-                                    ر.س
+
+                                <div className="text-left">
+                                  <p className="text-xs text-slate-500">
+                                    {pkg?.name}
                                   </p>
-                                )}
+                                  <p className="text-lg font-bold text-[#E85D2A] tabular-nums">
+                                    {sub.totalAmount.toLocaleString("en-US")} ر.س
+                                  </p>
+                                </div>
                               </div>
 
-                              <div className="text-left">
-                                <p className="text-xs text-slate-500">
-                                  {pkg?.name}
-                                </p>
-                                <p className="text-lg font-bold text-[#E85D2A] tabular-nums">
-                                  {sub.totalAmount.toLocaleString("en-US")} ر.س
-                                </p>
+                              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-[#F8FAFC]">
+                                {sub.students.map((stu) => (
+                                  <div
+                                    key={stu.id}
+                                    className="flex flex-col justify-between gap-3 px-4 py-3 sm:flex-row sm:items-center"
+                                  >
+                                    <div>
+                                      <p className="text-sm font-bold text-[#0A192F]">
+                                        {stu.fullName}
+                                      </p>
+                                      <p className="text-xs text-slate-500">
+                                        {stu.grade} ({stu.gender})
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-xs text-slate-500">
+                                        الباص:
+                                      </span>
+                                      <select
+                                        value={
+                                          busDraftByStudent[stu.id] ||
+                                          stu.busId ||
+                                          buses[0]?.id ||
+                                          ""
+                                        }
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setBusDraftByStudent((prev) => ({
+                                            ...prev,
+                                            [stu.id]: val,
+                                          }));
+                                        }}
+                                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A192F]"
+                                      >
+                                        {buses.length === 0 ? (
+                                          <option value="">
+                                            أضف حافلة أولاً
+                                          </option>
+                                        ) : (
+                                          buses.map((b) => (
+                                            <option key={b.id} value={b.id}>
+                                              {b.busNumber} ({b.driverName})
+                                            </option>
+                                          ))
+                                        )}
+                                      </select>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewImage({
+                                        title: `صورة باب منزل ${sub.parentName}`,
+                                        url: sub.doorImageUrl,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-[#1B5DA6]"
+                                  >
+                                    <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                                    <span>صورة الباب</span>
+                                  </button>
+
+                                  {sub.receiptImageUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewImage({
+                                          title: `إيصال سداد ${sub.parentName}`,
+                                          url: sub.receiptImageUrl!,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-[#E85D2A]"
+                                    >
+                                      <Eye className="h-3.5 w-3.5 text-[#E85D2A]" />
+                                      <span>إيصال السداد</span>
+                                    </button>
+                                  )}
+
+                                  {hasMissing && (
+                                    <a
+                                      href={buildMissingFieldsWhatsAppUrl(sub)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                                    >
+                                      <MessageCircle className="h-3.5 w-3.5" />
+                                      <span>واتساب لاستكمال النواقص</span>
+                                    </a>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="text"
+                                    value={rejectionReasons[sub.id] ?? ""}
+                                    onChange={(e) =>
+                                      setRejectionReasons((prev) => ({
+                                        ...prev,
+                                        [sub.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="سبب الرفض (اختياري)"
+                                    className="rounded-full border border-slate-300 px-3.5 py-2 text-xs focus:border-red-400 focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      rejectSubscription(
+                                        sub.id,
+                                        rejectionReasons[sub.id]
+                                      )
+                                    }
+                                    className="rounded-full border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                  >
+                                    رفض الطلب
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApproveRequest(sub)}
+                                    className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-5 py-2 text-xs font-semibold text-white hover:bg-[#D14B1A]"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                    <span>اعتماد وإرسال للسائق</span>
+                                  </button>
+                                </div>
                               </div>
                             </div>
+                          );
+                        })
+                      )}
 
-                            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-[#F8FAFC]">
-                              {sub.students.map((stu) => (
-                                <div
-                                  key={stu.id}
-                                  className="flex flex-col justify-between gap-3 px-4 py-3 sm:flex-row sm:items-center"
-                                >
-                                  <div>
-                                    <p className="text-sm font-bold text-[#0A192F]">
-                                      {stu.fullName}
-                                    </p>
-                                    <p className="text-xs text-slate-500">
-                                      {stu.grade} ({stu.gender})
-                                    </p>
-                                  </div>
+                      <PaginationBar
+                        currentPage={requestsPage}
+                        totalItems={metrics.filteredPending.length}
+                        pageSize={PAGE_SIZE}
+                        onPageChange={setRequestsPage}
+                      />
+                    </div>
+                  )}
+
+                  {requestsSubTab === "approved" && (
+                    <div className="space-y-4">
+                      {pagedApproved.length === 0 ? (
+                        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                          لا يوجد طلاب مقبولون حالياً.
+                        </div>
+                      ) : (
+                        pagedApproved.map((sub) => {
+                          const pkg = packages.find(
+                            (p) => p.id === sub.packageId
+                          );
+                          const rem = Math.max(
+                            0,
+                            sub.totalAmount - sub.paidAmount
+                          );
+                          return (
+                            <div
+                              key={sub.id}
+                              className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                                <div>
                                   <div className="flex items-center gap-2">
-                                    <span className="text-xs text-slate-500">
-                                      الباص:
+                                    <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                      {sub.referenceCode}
                                     </span>
+                                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                      مقبول ونشط
+                                    </span>
+                                    {sub.promoCode && (
+                                      <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                                        كوبون: {sub.promoCode}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <h3 className="mt-1 text-base font-bold text-[#0A192F]">
+                                    {sub.parentName}
+                                  </h3>
+                                  <p className="text-xs text-slate-600 tabular-nums">
+                                    {sub.neighborhood} • اسم المستخدم:{" "}
+                                    {sub.username} • رمز: {sub.password}
+                                  </p>
+                                </div>
+                                <div className="text-left">
+                                  <p className="text-xs text-slate-500">
+                                    {pkg?.name}
+                                  </p>
+                                  <p className="text-base font-bold text-[#1B5DA6] tabular-nums">
+                                    مدفوع:{" "}
+                                    {sub.paidAmount.toLocaleString("en-US")} /{" "}
+                                    {sub.totalAmount.toLocaleString("en-US")} ر.س
+                                  </p>
+                                  <p className="text-[11px] font-semibold text-[#E85D2A] tabular-nums">
+                                    المتبقي: {rem.toLocaleString("en-US")} ر.س
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-[#F8FAFC]">
+                                {sub.students.map((stu) => (
+                                  <div
+                                    key={stu.id}
+                                    className="flex flex-col justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center"
+                                  >
+                                    <div>
+                                      <p className="text-sm font-bold text-[#0A192F]">
+                                        {stu.fullName}
+                                      </p>
+                                      <p className="text-xs text-slate-500">
+                                        {stu.grade}
+                                      </p>
+                                    </div>
                                     <select
-                                      value={
-                                        busDraftByStudent[stu.id] ||
-                                        stu.busId ||
-                                        buses[0]?.id ||
-                                        ""
+                                      value={stu.busId || ""}
+                                      onChange={(e) =>
+                                        assignStudentBus(
+                                          sub.id,
+                                          stu.id,
+                                          e.target.value
+                                        )
                                       }
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        setBusDraftByStudent((prev) => ({
-                                          ...prev,
-                                          [stu.id]: val,
-                                        }));
-                                      }}
                                       className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A192F]"
                                     >
-                                      {buses.length === 0 ? (
-                                        <option value="">
-                                          أضف حافلة أولاً
+                                      <option value="">غير محدد</option>
+                                      {buses.map((b) => (
+                                        <option key={b.id} value={b.id}>
+                                          {b.busNumber} ({b.driverName})
                                         </option>
-                                      ) : (
-                                        buses.map((b) => (
-                                          <option key={b.id} value={b.id}>
-                                            {b.busNumber} ({b.driverName})
-                                          </option>
-                                        ))
-                                      )}
+                                      ))}
                                     </select>
                                   </div>
-                                </div>
-                              ))}
-                            </div>
+                                ))}
+                              </div>
 
-                            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
-                              <div className="flex flex-wrap items-center gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1529,930 +2004,591 @@ function AdminDashboardInner() {
                                       url: sub.doorImageUrl,
                                     })
                                   }
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-[#1B5DA6]"
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-[#1B5DA6]"
                                 >
                                   <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
                                   <span>صورة الباب</span>
                                 </button>
 
-                                {sub.receiptImageUrl && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setPreviewImage({
-                                        title: `إيصال سداد ${sub.parentName}`,
-                                        url: sub.receiptImageUrl!,
-                                      })
-                                    }
-                                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-[#E85D2A]"
-                                  >
-                                    <Eye className="h-3.5 w-3.5 text-[#E85D2A]" />
-                                    <span>إيصال السداد</span>
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setWaModalSub(sub)}
+                                  className="rounded-full border border-[#1B5DA6] bg-[#EFF6FF] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
+                                >
+                                  رسالة الواتساب وبيانات الدخول ({sub.username})
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
 
-                                {hasMissing && (
-                                  <a
-                                    href={buildMissingFieldsWhatsAppUrl(sub)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
-                                  >
-                                    <MessageCircle className="h-3.5 w-3.5" />
-                                    <span>واتساب لاستكمال النواقص</span>
-                                  </a>
+                      <PaginationBar
+                        currentPage={requestsPage}
+                        totalItems={metrics.filteredApproved.length}
+                        pageSize={PAGE_SIZE}
+                        onPageChange={setRequestsPage}
+                      />
+                    </div>
+                  )}
+
+                  {requestsSubTab === "rejected" && (
+                    <div className="space-y-4">
+                      {pagedRejected.length === 0 ? (
+                        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                          لا توجد طلبات مرفوضة حالياً.
+                        </div>
+                      ) : (
+                        pagedRejected.map((sub) => (
+                          <div
+                            key={sub.id}
+                            className="flex flex-col justify-between gap-4 rounded-2xl border border-red-200 bg-white p-5 sm:flex-row sm:items-center"
+                          >
+                            <div>
+                              <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                {sub.referenceCode}
+                              </span>
+                              <h3 className="mt-1 text-base font-bold text-[#0A192F]">
+                                {sub.parentName}
+                              </h3>
+                              <p className="text-xs text-slate-600 tabular-nums">
+                                {sub.neighborhood} • جوال: {sub.primaryPhone} •
+                                الطلاب:{" "}
+                                {sub.students.map((s) => s.fullName).join("، ")}
+                              </p>
+                              {sub.rejectionReason && (
+                                <p className="mt-1 text-xs font-medium text-red-700">
+                                  سبب الرفض: {sub.rejectionReason}
+                                </p>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => restoreSubscription(sub.id)}
+                              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#1B5DA6] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#111827]"
+                            >
+                              <Undo2 className="h-3.5 w-3.5" />
+                              <span>إرجاع لقسم المراجعة</span>
+                            </button>
+                          </div>
+                        ))
+                      )}
+
+                      <PaginationBar
+                        currentPage={requestsPage}
+                        totalItems={metrics.filteredRejected.length}
+                        pageSize={PAGE_SIZE}
+                        onPageChange={setRequestsPage}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+            {/* 3. BUSES & STUDENT ASSIGNMENT */}
+            {activeSection === "buses" && effectiveRole === "general_manager" && (
+              <div className="space-y-6">
+                <div className="space-y-4">
+                  {(() => {
+                    const busCards = buses
+                      .map((bus) => {
+                        const busMatchesQuery =
+                          !q ||
+                          matchesSearchTokens(q, [
+                            bus.busNumber,
+                            bus.driverName,
+                            bus.driverPhone,
+                            bus.plateNumber,
+                            bus.routeZone,
+                          ]);
+                        const allBusStudents = metrics.approvedSubs.flatMap((sub) =>
+                          sub.students
+                            .filter((st) => st.busId === bus.id)
+                            .map((st) => ({ sub, st }))
+                        );
+                        const busStudents =
+                          !q || busMatchesQuery
+                            ? allBusStudents
+                            : allBusStudents.filter(({ sub, st }) =>
+                                matchesSearchTokens(q, [
+                                  st.fullName,
+                                  st.grade,
+                                  sub.parentName,
+                                  sub.primaryPhone,
+                                  sub.emergencyPhone,
+                                  sub.neighborhood,
+                                  sub.referenceCode,
+                                  bus.busNumber,
+                                  bus.driverName,
+                                ])
+                              );
+                        return {
+                          bus,
+                          busStudents,
+                          totalOnBus: allBusStudents.length,
+                          visible:
+                            !q || busMatchesQuery || busStudents.length > 0,
+                        };
+                      })
+                      .filter((item) => item.visible);
+
+                    if (busCards.length === 0) {
+                      return (
+                        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                          لا توجد حافلات مسجلة بعد. استخدم النموذج أدناه لإضافة حافلات المدرسة.
+                        </div>
+                      );
+                    }
+
+                    return busCards.map(({ bus, busStudents, totalOnBus }) => {
+                      const pct = Math.min(
+                        100,
+                        Math.round((totalOnBus / bus.maxCapacity) * 100)
+                      );
+                      const isFull = totalOnBus >= bus.maxCapacity;
+
+                      return (
+                        <div
+                          key={bus.id}
+                          className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs"
+                        >
+                          <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <h3 className="text-lg font-bold text-[#0A192F]">
+                                  {bus.busNumber}
+                                </h3>
+                                <span className="rounded-full border border-slate-200 bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                  لوحة: {bus.plateNumber}
+                                </span>
+                                {isFull && (
+                                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-bold text-red-700">
+                                    الحافلة ممتلئة
+                                  </span>
                                 )}
                               </div>
+                              <p className="mt-1 text-xs text-slate-600 tabular-nums">
+                                السائق: {bus.driverName} ({bus.driverPhone}) •
+                                النطاق: {bus.routeZone}
+                              </p>
+                            </div>
 
-                              <div className="flex flex-wrap items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={rejectionReasons[sub.id] ?? ""}
-                                  onChange={(e) =>
-                                    setRejectionReasons((prev) => ({
-                                      ...prev,
-                                      [sub.id]: e.target.value,
-                                    }))
+                            <div className="sm:w-56">
+                              <div className="flex items-center justify-between text-xs font-bold tabular-nums">
+                                <span className="text-[#0A192F]">
+                                  السعة المشغولة
+                                </span>
+                                <span
+                                  className={
+                                    isFull ? "text-red-700" : "text-[#0A192F]"
                                   }
-                                  placeholder="سبب الرفض (اختياري)"
-                                  className="rounded-full border border-slate-300 px-3.5 py-2 text-xs focus:border-red-400 focus:outline-none"
+                                >
+                                  {totalOnBus}/{bus.maxCapacity}
+                                </span>
+                              </div>
+                              <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+                                <div
+                                  className={`h-full transition-all ${
+                                    isFull ? "bg-red-600" : "bg-[#1B5DA6]"
+                                  }`}
+                                  style={{ width: `${pct}%` }}
                                 />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    rejectSubscription(
-                                      sub.id,
-                                      rejectionReasons[sub.id]
-                                    )
-                                  }
-                                  className="rounded-full border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-                                >
-                                  رفض الطلب
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleApproveRequest(sub)}
-                                  className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-5 py-2 text-xs font-semibold text-white hover:bg-[#D14B1A]"
-                                >
-                                  <Check className="h-3.5 w-3.5" />
-                                  <span>اعتماد وإرسال للسائق</span>
-                                </button>
                               </div>
                             </div>
                           </div>
-                        );
-                      })
-                    )}
 
-                    <PaginationBar
-                      currentPage={requestsPage}
-                      totalItems={metrics.filteredPending.length}
-                      pageSize={PAGE_SIZE}
-                      onPageChange={setRequestsPage}
-                    />
-                  </div>
-                )}
-
-                {requestsSubTab === "approved" && (
-                  <div className="space-y-4">
-                    {pagedApproved.length === 0 ? (
-                      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                        لا يوجد طلاب مقبولون حالياً.
-                      </div>
-                    ) : (
-                      pagedApproved.map((sub) => {
-                        const pkg = packages.find(
-                          (p) => p.id === sub.packageId
-                        );
-                        const rem = Math.max(
-                          0,
-                          sub.totalAmount - sub.paidAmount
-                        );
-                        return (
-                          <div
-                            key={sub.id}
-                            className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs font-bold text-slate-500 tabular-nums">
-                                    {sub.referenceCode}
-                                  </span>
-                                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                                    مقبول ونشط
-                                  </span>
-                                  {sub.promoCode && (
-                                    <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
-                                      كوبون: {sub.promoCode}
-                                    </span>
-                                  )}
-                                </div>
-                                <h3 className="mt-1 text-base font-bold text-[#0A192F]">
-                                  {sub.parentName}
-                                </h3>
-                                <p className="text-xs text-slate-600 tabular-nums">
-                                  {sub.neighborhood} • اسم المستخدم:{" "}
-                                  {sub.username} • رمز: {sub.password}
-                                </p>
-                              </div>
-                              <div className="text-left">
-                                <p className="text-xs text-slate-500">
-                                  {pkg?.name}
-                                </p>
-                                <p className="text-base font-bold text-[#1B5DA6] tabular-nums">
-                                  مدفوع:{" "}
-                                  {sub.paidAmount.toLocaleString("en-US")} /{" "}
-                                  {sub.totalAmount.toLocaleString("en-US")} ر.س
-                                </p>
-                                <p className="text-[11px] font-semibold text-[#E85D2A] tabular-nums">
-                                  المتبقي: {rem.toLocaleString("en-US")} ر.س
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-[#F8FAFC]">
-                              {sub.students.map((stu) => (
+                          {busStudents.length > 0 ? (
+                            <div className="mt-3 divide-y divide-slate-100">
+                              {busStudents.map(({ sub, st }) => (
                                 <div
-                                  key={stu.id}
-                                  className="flex flex-col justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center"
+                                  key={st.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
                                 >
                                   <div>
-                                    <p className="text-sm font-bold text-[#0A192F]">
-                                      {stu.fullName}
-                                    </p>
-                                    <p className="text-xs text-slate-500">
-                                      {stu.grade}
-                                    </p>
+                                    <span className="font-bold text-[#0A192F]">
+                                      {st.fullName}
+                                    </span>
+                                    <span className="mr-2 text-slate-500">
+                                      ({st.grade} — {sub.neighborhood})
+                                    </span>
                                   </div>
                                   <select
-                                    value={stu.busId || ""}
+                                    value={st.busId || ""}
                                     onChange={(e) =>
                                       assignStudentBus(
                                         sub.id,
-                                        stu.id,
+                                        st.id,
                                         e.target.value
                                       )
                                     }
-                                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A192F]"
+                                    className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#0A192F]"
                                   >
-                                    <option value="">غير محدد</option>
                                     {buses.map((b) => (
                                       <option key={b.id} value={b.id}>
-                                        {b.busNumber} ({b.driverName})
+                                        نقل إلى {b.busNumber}
                                       </option>
                                     ))}
                                   </select>
                                 </div>
                               ))}
                             </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewImage({
-                                    title: `صورة باب منزل ${sub.parentName}`,
-                                    url: sub.doorImageUrl,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-[#1B5DA6]"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                                <span>صورة الباب</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setWaModalSub(sub)}
-                                className="rounded-full border border-[#1B5DA6] bg-[#EFF6FF] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
-                              >
-                                رسالة الواتساب وبيانات الدخول ({sub.username})
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-
-                    <PaginationBar
-                      currentPage={requestsPage}
-                      totalItems={metrics.filteredApproved.length}
-                      pageSize={PAGE_SIZE}
-                      onPageChange={setRequestsPage}
-                    />
-                  </div>
-                )}
-
-                {requestsSubTab === "rejected" && (
-                  <div className="space-y-4">
-                    {pagedRejected.length === 0 ? (
-                      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                        لا توجد طلبات مرفوضة حالياً.
-                      </div>
-                    ) : (
-                      pagedRejected.map((sub) => (
-                        <div
-                          key={sub.id}
-                          className="flex flex-col justify-between gap-4 rounded-2xl border border-red-200 bg-white p-5 sm:flex-row sm:items-center"
-                        >
-                          <div>
-                            <span className="text-xs font-bold text-slate-500 tabular-nums">
-                              {sub.referenceCode}
-                            </span>
-                            <h3 className="mt-1 text-base font-bold text-[#0A192F]">
-                              {sub.parentName}
-                            </h3>
-                            <p className="text-xs text-slate-600 tabular-nums">
-                              {sub.neighborhood} • جوال: {sub.primaryPhone} •
-                              الطلاب:{" "}
-                              {sub.students.map((s) => s.fullName).join("، ")}
+                          ) : (
+                            <p className="mt-3 text-xs text-slate-500">
+                              لا يوجد طلاب مسجلون على هذه الحافلة حالياً.
                             </p>
-                            {sub.rejectionReason && (
-                              <p className="mt-1 text-xs font-medium text-red-700">
-                                سبب الرفض: {sub.rejectionReason}
-                              </p>
-                            )}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => restoreSubscription(sub.id)}
-                            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#1B5DA6] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#111827]"
-                          >
-                            <Undo2 className="h-3.5 w-3.5" />
-                            <span>إرجاع لقسم المراجعة</span>
-                          </button>
+                          )}
                         </div>
-                      ))
-                    )}
+                      );
+                    });
+                  })()}
+                </div>
 
-                    <PaginationBar
-                      currentPage={requestsPage}
-                      totalItems={metrics.filteredRejected.length}
-                      pageSize={PAGE_SIZE}
-                      onPageChange={setRequestsPage}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newBusNum.trim() || !newDriverName.trim()) return;
+                    addBus({
+                      busNumber: newBusNum.trim(),
+                      driverName: newDriverName.trim(),
+                      driverPhone: newDriverPhone.trim() || "0500000000",
+                      plateNumber: newPlate.trim() || "ج د ه 1000",
+                      routeZone: newZone.trim() || "أحياء نجران",
+                      maxCapacity: Number(newCap) || 25,
+                      active: true,
+                    });
+                    setNewBusNum("");
+                    setNewDriverName("");
+                    setNewDriverPhone("");
+                    setNewPlate("");
+                    setNewZone("");
+                  }}
+                  className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xs"
+                >
+                  <h3 className="text-sm font-bold text-[#0A192F]">
+                    إضافة حافلة جديدة للأسطول
+                  </h3>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      required
+                      value={newBusNum}
+                      onChange={(e) => setNewBusNum(e.target.value)}
+                      placeholder="رقم الباص (مثال: باص 1)"
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={newDriverName}
+                      onChange={(e) => setNewDriverName(e.target.value)}
+                      placeholder="اسم السائق"
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={newDriverPhone}
+                      onChange={(e) => setNewDriverPhone(e.target.value)}
+                      placeholder="جوال السائق"
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={newPlate}
+                      onChange={(e) => setNewPlate(e.target.value)}
+                      placeholder="رقم اللوحة"
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={newZone}
+                      onChange={(e) => setNewZone(e.target.value)}
+                      placeholder="نطاق الأحياء"
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
+                    />
+                    <input
+                      type="number"
+                      value={newCap}
+                      onChange={(e) => setNewCap(e.target.value)}
+                      placeholder="السعة القصوى"
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
                     />
                   </div>
-                )}
+                  <button
+                    type="submit"
+                    className="rounded-full bg-[#E85D2A] px-5 py-2 text-xs font-semibold text-white hover:bg-[#D14B1A]"
+                  >
+                    حفظ وإضافة الحافلة
+                  </button>
+                </form>
               </div>
             )}
 
-          {/* 3. BUSES & STUDENT ASSIGNMENT */}
-          {activeSection === "buses" && effectiveRole === "general_manager" && (
-            <div className="space-y-6">
-              <div className="space-y-4">
-                {(() => {
-                  const busCards = buses
-                    .map((bus) => {
-                      const busMatchesQuery =
-                        !q ||
-                        matchesSearchTokens(q, [
-                          bus.busNumber,
-                          bus.driverName,
-                          bus.driverPhone,
-                          bus.plateNumber,
-                          bus.routeZone,
-                        ]);
-                      const allBusStudents = metrics.approvedSubs.flatMap((sub) =>
-                        sub.students
-                          .filter((st) => st.busId === bus.id)
-                          .map((st) => ({ sub, st }))
+            {/* 4. FINANCE, BALANCES, EXPENSES, CUSTODY, TRANSFERS, CASH & OVERDUE */}
+            {(activeSection === "finance" || effectiveRole === "accountant") && (
+              <div className="space-y-6">
+                {effectiveRole === "general_manager" && (
+                  <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+                    {ACCOUNTANT_SUBTABS.map((subTab) => {
+                      const active = financeSubTab === subTab.id;
+                      return (
+                        <button
+                          key={subTab.id}
+                          type="button"
+                          onClick={() => setFinanceSubTab(subTab.id)}
+                          className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
+                            active
+                              ? "bg-[#1B5DA6] text-white"
+                              : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
+                          }`}
+                        >
+                          {subTab.label}
+                        </button>
                       );
-                      const busStudents =
-                        !q || busMatchesQuery
-                          ? allBusStudents
-                          : allBusStudents.filter(({ sub, st }) =>
-                              matchesSearchTokens(q, [
-                                st.fullName,
-                                st.grade,
-                                sub.parentName,
-                                sub.primaryPhone,
-                                sub.emergencyPhone,
-                                sub.neighborhood,
-                                sub.referenceCode,
-                                bus.busNumber,
-                                bus.driverName,
-                              ])
-                            );
-                      return {
-                        bus,
-                        busStudents,
-                        totalOnBus: allBusStudents.length,
-                        visible: !q || busMatchesQuery || busStudents.length > 0,
-                      };
-                    })
-                    .filter((item) => item.visible);
-
-                  if (busCards.length === 0) {
-                    return (
-                      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                        لا توجد حافلات مسجلة بعد. استخدم النموذج أدناه لإضافة حافلات المدرسة.
-                      </div>
-                    );
-                  }
-
-                  return busCards.map(({ bus, busStudents, totalOnBus }) => {
-                    const pct = Math.min(
-                      100,
-                      Math.round((totalOnBus / bus.maxCapacity) * 100)
-                    );
-                    const isFull = totalOnBus >= bus.maxCapacity;
-
-                    return (
-                      <div
-                        key={bus.id}
-                        className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs"
-                      >
-                        <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h3 className="text-lg font-bold text-[#0A192F]">
-                                {bus.busNumber}
-                              </h3>
-                              <span className="rounded-full border border-slate-200 bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                                لوحة: {bus.plateNumber}
-                              </span>
-                              {isFull && (
-                                <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-bold text-red-700">
-                                  الحافلة ممتلئة
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                              السائق: {bus.driverName} ({bus.driverPhone}) •
-                              النطاق: {bus.routeZone}
-                            </p>
-                          </div>
-
-                          <div className="sm:w-56">
-                            <div className="flex items-center justify-between text-xs font-bold tabular-nums">
-                              <span className="text-[#0A192F]">
-                                السعة المشغولة
-                              </span>
-                              <span
-                                className={
-                                  isFull ? "text-red-700" : "text-[#0A192F]"
-                                }
-                              >
-                                {totalOnBus}/{bus.maxCapacity}
-                              </span>
-                            </div>
-                            <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
-                              <div
-                                className={`h-full transition-all ${
-                                  isFull ? "bg-red-600" : "bg-[#1B5DA6]"
-                                }`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        {busStudents.length > 0 ? (
-                          <div className="mt-3 divide-y divide-slate-100">
-                            {busStudents.map(({ sub, st }) => (
-                              <div
-                                key={st.id}
-                                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                              >
-                                <div>
-                                  <span className="font-bold text-[#0A192F]">
-                                    {st.fullName}
-                                  </span>
-                                  <span className="mr-2 text-slate-500">
-                                    ({st.grade} — {sub.neighborhood})
-                                  </span>
-                                </div>
-                                <select
-                                  value={st.busId || ""}
-                                  onChange={(e) =>
-                                    assignStudentBus(
-                                      sub.id,
-                                      st.id,
-                                      e.target.value
-                                    )
-                                  }
-                                  className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#0A192F]"
-                                >
-                                  {buses.map((b) => (
-                                    <option key={b.id} value={b.id}>
-                                      نقل إلى {b.busNumber}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="mt-3 text-xs text-slate-500">
-                            لا يوجد طلاب مسجلون على هذه الحافلة حالياً.
-                          </p>
-                        )}
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!newBusNum.trim() || !newDriverName.trim()) return;
-                  addBus({
-                    busNumber: newBusNum.trim(),
-                    driverName: newDriverName.trim(),
-                    driverPhone: newDriverPhone.trim() || "0500000000",
-                    plateNumber: newPlate.trim() || "ج د ه 1000",
-                    routeZone: newZone.trim() || "أحياء نجران",
-                    maxCapacity: Number(newCap) || 25,
-                    active: true,
-                  });
-                  setNewBusNum("");
-                  setNewDriverName("");
-                  setNewDriverPhone("");
-                  setNewPlate("");
-                  setNewZone("");
-                }}
-                className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xs"
-              >
-                <h3 className="text-sm font-bold text-[#0A192F]">
-                  إضافة حافلة جديدة للأسطول
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    required
-                    value={newBusNum}
-                    onChange={(e) => setNewBusNum(e.target.value)}
-                    placeholder="رقم الباص (مثال: باص 1)"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={newDriverName}
-                    onChange={(e) => setNewDriverName(e.target.value)}
-                    placeholder="اسم السائق"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={newDriverPhone}
-                    onChange={(e) => setNewDriverPhone(e.target.value)}
-                    placeholder="جوال السائق"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={newPlate}
-                    onChange={(e) => setNewPlate(e.target.value)}
-                    placeholder="رقم اللوحة"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={newZone}
-                    onChange={(e) => setNewZone(e.target.value)}
-                    placeholder="نطاق الأحياء"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
-                  />
-                  <input
-                    type="number"
-                    value={newCap}
-                    onChange={(e) => setNewCap(e.target.value)}
-                    placeholder="السعة القصوى"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="rounded-full bg-[#E85D2A] px-5 py-2 text-xs font-semibold text-white hover:bg-[#D14B1A]"
-                >
-                  حفظ وإضافة الحافلة
-                </button>
-              </form>
-            </div>
-          )}
-
-          {/* 4. FINANCE, TRANSFERS, CASH, OVERDUE & PAYMENT SETTINGS */}
-          {(activeSection === "finance" || effectiveRole === "accountant") && (
-            <div className="space-y-6">
-              {effectiveRole === "general_manager" && (
-                <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
-                  {ACCOUNTANT_SUBTABS.map((subTab) => {
-                    const active = financeSubTab === subTab.id;
-                    return (
-                      <button
-                        key={subTab.id}
-                        type="button"
-                        onClick={() => setFinanceSubTab(subTab.id)}
-                        className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
-                          active
-                            ? "bg-[#1B5DA6] text-white"
-                            : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
-                        }`}
-                      >
-                        {subTab.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {financeSubTab === "financial_overview" && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs md:grid-cols-3 md:divide-y-0 md:divide-x md:divide-x-reverse">
-                    <div className="p-6">
-                      <p className="text-xs text-slate-500">إجمالي قيمة العقود</p>
-                      <p className="mt-2 text-2xl font-bold text-[#0A192F] tabular-nums">
-                        {metrics.totalExpected.toLocaleString("en-US")} ر.س
-                      </p>
-                    </div>
-                    <div className="p-6">
-                      <p className="text-xs text-slate-500">إجمالي المحصّل الفعلي</p>
-                      <p className="mt-2 text-2xl font-bold text-[#1B5DA6] tabular-nums">
-                        {metrics.totalPaid.toLocaleString("en-US")} ر.س
-                      </p>
-                    </div>
-                    <div className="p-6">
-                      <p className="text-xs text-slate-500">
-                        المبالغ المتبقية (موعد السداد يوم 27)
-                      </p>
-                      <p className="mt-2 text-2xl font-bold text-[#E85D2A] tabular-nums">
-                        {metrics.totalRemaining.toLocaleString("en-US")} ر.س
-                      </p>
-                    </div>
+                    })}
                   </div>
+                )}
 
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs space-y-4">
-                    <h2 className="border-b border-slate-200 pb-3 text-base font-bold text-[#0A192F]">
-                      ملخص الأرصدة المالية للاشتراكات
-                    </h2>
+                {financeSubTab === "financial_overview" && (
+                  <div className="space-y-6">
+                    <div className="grid grid-cols-1 divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs md:grid-cols-3 md:divide-y-0 md:divide-x md:divide-x-reverse">
+                      <div className="p-6">
+                        <p className="text-xs text-slate-500">
+                          إجمالي قيمة العقود
+                        </p>
+                        <p className="mt-2 text-2xl font-bold text-[#0A192F] tabular-nums">
+                          {metrics.totalExpected.toLocaleString("en-US")} ر.س
+                        </p>
+                      </div>
+                      <div className="p-6">
+                        <p className="text-xs text-slate-500">
+                          إجمالي المحصّل الفعلي
+                        </p>
+                        <p className="mt-2 text-2xl font-bold text-[#1B5DA6] tabular-nums">
+                          {metrics.totalPaid.toLocaleString("en-US")} ر.س
+                        </p>
+                      </div>
+                      <div className="p-6">
+                        <p className="text-xs text-slate-500">
+                          المبالغ المتبقية (موعد السداد يوم 27)
+                        </p>
+                        <p className="mt-2 text-2xl font-bold text-[#E85D2A] tabular-nums">
+                          {metrics.totalRemaining.toLocaleString("en-US")} ر.س
+                        </p>
+                      </div>
+                    </div>
 
-                    {pagedFinancial.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-slate-500">
-                        لا توجد سجلات مالية مسجلة حالياً.
-                      </p>
-                    ) : (
-                      <>
-                        {/* Mobile Cards */}
-                        <div className="space-y-3 md:hidden">
-                          {pagedFinancial.map((sub) => {
-                            const rem = Math.max(
-                              0,
-                              sub.totalAmount - sub.paidAmount
-                            );
-                            return (
-                              <div
-                                key={sub.id}
-                                className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3"
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div>
-                                    <p className="text-sm font-bold text-[#0A192F]">
-                                      {sub.parentName}
-                                    </p>
-                                    <p className="mt-0.5 text-[11px] font-semibold text-slate-500 tabular-nums">
-                                      {sub.referenceCode}
-                                    </p>
-                                  </div>
-                                  <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 tabular-nums whitespace-nowrap">
-                                    {sub.nextInstallmentDate}
-                                  </span>
-                                </div>
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs space-y-4">
+                      <h2 className="border-b border-slate-200 pb-3 text-base font-bold text-[#0A192F]">
+                        ملخص الأرصدة المالية للاشتراكات
+                      </h2>
 
-                                <div className="grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 rounded-xl border border-slate-200 bg-white text-center">
-                                  <div className="px-2 py-2">
-                                    <p className="text-[10px] text-slate-500">
-                                      الإجمالي
-                                    </p>
-                                    <p className="mt-0.5 text-xs font-bold text-[#0A192F] tabular-nums whitespace-nowrap">
-                                      {sub.totalAmount.toLocaleString("en-US")}{" "}
-                                      ر.س
-                                    </p>
-                                  </div>
-                                  <div className="px-2 py-2">
-                                    <p className="text-[10px] text-slate-500">
-                                      المدفوع
-                                    </p>
-                                    <p className="mt-0.5 text-xs font-bold text-[#1B5DA6] tabular-nums whitespace-nowrap">
-                                      {sub.paidAmount.toLocaleString("en-US")}{" "}
-                                      ر.س
-                                    </p>
-                                  </div>
-                                  <div className="px-2 py-2">
-                                    <p className="text-[10px] text-slate-500">
-                                      المتبقي
-                                    </p>
-                                    <p className="mt-0.5 text-xs font-bold text-[#E85D2A] tabular-nums whitespace-nowrap">
-                                      {rem.toLocaleString("en-US")} ر.س
-                                    </p>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {/* Desktop Table */}
-                        <div className="hidden overflow-x-auto md:block">
-                          <table className="w-full text-right text-xs">
-                            <thead>
-                              <tr className="border-b border-slate-200 text-slate-500">
-                                <th className="py-3 font-semibold whitespace-nowrap">
-                                  المرجع
-                                </th>
-                                <th className="py-3 font-semibold whitespace-nowrap">
-                                  ولي الأمر
-                                </th>
-                                <th className="py-3 font-semibold whitespace-nowrap">
-                                  الإجمالي
-                                </th>
-                                <th className="py-3 font-semibold whitespace-nowrap">
-                                  المدفوع
-                                </th>
-                                <th className="py-3 font-semibold whitespace-nowrap">
-                                  المتبقي
-                                </th>
-                                <th className="py-3 font-semibold whitespace-nowrap">
-                                  موعد الاستحقاق (27)
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {pagedFinancial.map((sub) => {
-                                const rem = Math.max(
-                                  0,
-                                  sub.totalAmount - sub.paidAmount
-                                );
-                                return (
-                                  <tr key={sub.id}>
-                                    <td className="py-3 font-semibold tabular-nums whitespace-nowrap">
-                                      {sub.referenceCode}
-                                    </td>
-                                    <td className="py-3 text-[#0A192F] font-medium">
-                                      {sub.parentName}
-                                    </td>
-                                    <td className="py-3 tabular-nums whitespace-nowrap">
-                                      {sub.totalAmount.toLocaleString("en-US")}{" "}
-                                      ر.س
-                                    </td>
-                                    <td className="py-3 font-semibold text-[#1B5DA6] tabular-nums whitespace-nowrap">
-                                      {sub.paidAmount.toLocaleString("en-US")}{" "}
-                                      ر.س
-                                    </td>
-                                    <td className="py-3 font-semibold text-[#E85D2A] tabular-nums whitespace-nowrap">
-                                      {rem.toLocaleString("en-US")} ر.س
-                                    </td>
-                                    <td className="py-3 text-slate-600 tabular-nums whitespace-nowrap">
+                      {pagedFinancial.length === 0 ? (
+                        <p className="py-6 text-center text-sm text-slate-500">
+                          لا توجد سجلات مالية مسجلة حالياً.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="space-y-3 md:hidden">
+                            {pagedFinancial.map((sub) => {
+                              const rem = Math.max(
+                                0,
+                                sub.totalAmount - sub.paidAmount
+                              );
+                              return (
+                                <div
+                                  key={sub.id}
+                                  className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                      <p className="text-sm font-bold text-[#0A192F]">
+                                        {sub.parentName}
+                                      </p>
+                                      <p className="mt-0.5 text-[11px] font-semibold text-slate-500 tabular-nums">
+                                        {sub.referenceCode}
+                                      </p>
+                                    </div>
+                                    <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 tabular-nums whitespace-nowrap">
                                       {sub.nextInstallmentDate}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
+                                    </span>
+                                  </div>
+
+                                  <div className="grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 rounded-xl border border-slate-200 bg-white text-center">
+                                    <div className="px-2 py-2">
+                                      <p className="text-[10px] text-slate-500">
+                                        الإجمالي
+                                      </p>
+                                      <p className="mt-0.5 text-xs font-bold text-[#0A192F] tabular-nums whitespace-nowrap">
+                                        {sub.totalAmount.toLocaleString("en-US")}{" "}
+                                        ر.س
+                                      </p>
+                                    </div>
+                                    <div className="px-2 py-2">
+                                      <p className="text-[10px] text-slate-500">
+                                        المدفوع
+                                      </p>
+                                      <p className="mt-0.5 text-xs font-bold text-[#1B5DA6] tabular-nums whitespace-nowrap">
+                                        {sub.paidAmount.toLocaleString("en-US")}{" "}
+                                        ر.س
+                                      </p>
+                                    </div>
+                                    <div className="px-2 py-2">
+                                      <p className="text-[10px] text-slate-500">
+                                        المتبقي
+                                      </p>
+                                      <p className="mt-0.5 text-xs font-bold text-[#E85D2A] tabular-nums whitespace-nowrap">
+                                        {rem.toLocaleString("en-US")} ر.س
+                                      </p>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="hidden overflow-x-auto md:block">
+                            <table className="w-full text-right text-xs">
+                              <thead>
+                                <tr className="border-b border-slate-200 text-slate-500">
+                                  <th className="py-3 font-semibold whitespace-nowrap">
+                                    المرجع
+                                  </th>
+                                  <th className="py-3 font-semibold whitespace-nowrap">
+                                    ولي الأمر
+                                  </th>
+                                  <th className="py-3 font-semibold whitespace-nowrap">
+                                    الإجمالي
+                                  </th>
+                                  <th className="py-3 font-semibold whitespace-nowrap">
+                                    المدفوع
+                                  </th>
+                                  <th className="py-3 font-semibold whitespace-nowrap">
+                                    المتبقي
+                                  </th>
+                                  <th className="py-3 font-semibold whitespace-nowrap">
+                                    موعد الاستحقاق (27)
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {pagedFinancial.map((sub) => {
+                                  const rem = Math.max(
+                                    0,
+                                    sub.totalAmount - sub.paidAmount
+                                  );
+                                  return (
+                                    <tr key={sub.id}>
+                                      <td className="py-3 font-semibold tabular-nums whitespace-nowrap">
+                                        {sub.referenceCode}
+                                      </td>
+                                      <td className="py-3 text-[#0A192F] font-medium">
+                                        {sub.parentName}
+                                      </td>
+                                      <td className="py-3 tabular-nums whitespace-nowrap">
+                                        {sub.totalAmount.toLocaleString("en-US")}{" "}
+                                        ر.س
+                                      </td>
+                                      <td className="py-3 font-semibold text-[#1B5DA6] tabular-nums whitespace-nowrap">
+                                        {sub.paidAmount.toLocaleString("en-US")}{" "}
+                                        ر.س
+                                      </td>
+                                      <td className="py-3 font-semibold text-[#E85D2A] tabular-nums whitespace-nowrap">
+                                        {rem.toLocaleString("en-US")} ر.س
+                                      </td>
+                                      <td className="py-3 text-slate-600 tabular-nums whitespace-nowrap">
+                                        {sub.nextInstallmentDate}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          <PaginationBar
+                            currentPage={financePage}
+                            totalItems={metrics.filteredNonRejected.length}
+                            pageSize={PAGE_SIZE}
+                            onPageChange={setFinancePage}
+                          />
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {financeSubTab === "balances" && <AdminBalancesPanel />}
+                {financeSubTab === "expenses" && <AdminExpensesPanel />}
+                {financeSubTab === "custody" && <AdminCustodyPanel />}
+
+                {financeSubTab === "transfers_receipts" && (
+                  <div className="space-y-6">
+                    {installmentRequests.length > 0 && (
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between rounded-2xl border border-[#E85D2A]/40 bg-[#FFF3EE]/60 px-5 py-3.5">
+                          <h2 className="text-sm font-bold text-[#111827]">
+                            حوالات أقساط جديدة مرسلة من أولياء الأمور
+                          </h2>
+                          <span className="rounded-full bg-[#E85D2A] px-2.5 py-0.5 text-xs font-bold text-white tabular-nums">
+                            {metrics.pendingInstallments.length} قيد المراجعة
+                          </span>
                         </div>
 
-                        <PaginationBar
-                          currentPage={financePage}
-                          totalItems={metrics.filteredNonRejected.length}
-                          pageSize={PAGE_SIZE}
-                          onPageChange={setFinancePage}
-                        />
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {financeSubTab === "transfers_receipts" && (
-                <div className="space-y-6">
-                  {installmentRequests.length > 0 && (
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between rounded-2xl border border-[#E85D2A]/40 bg-[#FFF3EE]/60 px-5 py-3.5">
-                        <h2 className="text-sm font-bold text-[#111827]">
-                          حوالات أقساط جديدة مرسلة من أولياء الأمور
-                        </h2>
-                        <span className="rounded-full bg-[#E85D2A] px-2.5 py-0.5 text-xs font-bold text-white tabular-nums">
-                          {metrics.pendingInstallments.length} قيد المراجعة
-                        </span>
-                      </div>
-
-                      {installmentRequests
-                        .filter((r) =>
-                          matchesSearchTokens(q, [
-                            r.parentName,
-                            r.primaryPhone,
-                            r.referenceCode,
-                            r.note,
-                          ])
-                        )
-                        .map((inst) => (
-                          <div
-                            key={inst.id}
-                            className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-                          >
-                            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs font-bold text-slate-500 tabular-nums">
-                                    {inst.referenceCode}
-                                  </span>
-                                  <span
-                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                      inst.status === "pending"
-                                        ? "bg-[#FFF3EE] text-[#E85D2A]"
+                        {installmentRequests
+                          .filter((r) =>
+                            matchesSearchTokens(q, [
+                              r.parentName,
+                              r.primaryPhone,
+                              r.referenceCode,
+                              r.note,
+                            ])
+                          )
+                          .map((inst) => (
+                            <div
+                              key={inst.id}
+                              className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+                            >
+                              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                      {inst.referenceCode}
+                                    </span>
+                                    <span
+                                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                        inst.status === "pending"
+                                          ? "bg-[#FFF3EE] text-[#E85D2A]"
+                                          : inst.status === "approved"
+                                          ? "bg-emerald-50 text-emerald-700"
+                                          : "bg-red-50 text-red-700"
+                                      }`}
+                                    >
+                                      {inst.status === "pending"
+                                        ? "قسط جديد بانتظار الاعتماد"
                                         : inst.status === "approved"
-                                        ? "bg-emerald-50 text-emerald-700"
-                                        : "bg-red-50 text-red-700"
-                                    }`}
-                                  >
-                                    {inst.status === "pending"
-                                      ? "قسط جديد بانتظار الاعتماد"
-                                      : inst.status === "approved"
-                                      ? "تم الاعتماد والتسجيل"
-                                      : "مرفوض"}
-                                  </span>
+                                        ? "تم الاعتماد والتسجيل"
+                                        : "مرفوض"}
+                                    </span>
+                                  </div>
+                                  <h3 className="mt-1 text-base font-bold text-[#0A192F]">
+                                    {inst.parentName} —{" "}
+                                    <span className="text-[#E85D2A] tabular-nums">
+                                      {inst.amount.toLocaleString("en-US")} ر.س
+                                    </span>
+                                  </h3>
+                                  <p className="mt-0.5 text-xs text-slate-500">
+                                    {inst.note} • جوال: {inst.primaryPhone}
+                                  </p>
                                 </div>
-                                <h3 className="mt-1 text-base font-bold text-[#0A192F]">
-                                  {inst.parentName} —{" "}
-                                  <span className="text-[#E85D2A] tabular-nums">
-                                    {inst.amount.toLocaleString("en-US")} ر.س
-                                  </span>
-                                </h3>
-                                <p className="mt-0.5 text-xs text-slate-500">
-                                  {inst.note} • جوال: {inst.primaryPhone}
-                                </p>
-                              </div>
 
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPreviewImage({
-                                      title: `إيصال قسط ${inst.parentName}`,
-                                      url: inst.receiptImageUrl,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
-                                >
-                                  <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                                  <span>مشاهدة الإيصال</span>
-                                </button>
-
-                                <a
-                                  href={buildTransferReviewWhatsAppUrl({
-                                    phone: inst.primaryPhone,
-                                    parentName: inst.parentName,
-                                    referenceCode: inst.referenceCode,
-                                    amount: inst.amount,
-                                    approved: inst.status === "approved",
-                                    rejectionReason:
-                                      transferRejectionReasons[inst.id],
-                                  })}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
-                                >
-                                  <MessageCircle className="h-3.5 w-3.5" />
-                                  <span>
-                                    {inst.status === "approved"
-                                      ? "واتساب (قبول)"
-                                      : "واتساب (رفض / تنبيه)"}
-                                  </span>
-                                </a>
-                              </div>
-                            </div>
-
-                            {inst.status === "pending" && (
-                              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
-                                <input
-                                  type="text"
-                                  value={transferRejectionReasons[inst.id] ?? ""}
-                                  onChange={(e) =>
-                                    setTransferRejectionReasons((prev) => ({
-                                      ...prev,
-                                      [inst.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="سبب الرفض (مثال: لم يصل إشعار الحوالة)"
-                                  className="min-w-[230px] flex-1 sm:flex-initial rounded-full border border-slate-300 px-3.5 py-2 text-xs focus:border-red-400 focus:outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    resolveInstallmentRequest(
-                                      inst.id,
-                                      false,
-                                      transferRejectionReasons[inst.id]
-                                    )
-                                  }
-                                  className="rounded-full border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-                                >
-                                  رفض وإشعار ولي الأمر
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    resolveInstallmentRequest(inst.id, true)
-                                  }
-                                  className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
-                                >
-                                  قبول واعتماد القسط
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                    </div>
-                  )}
-
-                  <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
-                    <h2 className="text-base font-bold text-[#0A192F]">
-                      مراجعة الحوالات والإيصالات الإلكترونية (البنوك، Apple Pay، مدى، STC Pay)
-                    </h2>
-                  </div>
-
-                  {metrics.filteredNonRejected.filter((s) =>
-                    ELECTRONIC_PAYMENT_METHODS.includes(s.paymentMethod)
-                  ).length === 0 ? (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                      لا توجد حوالات أو إيصالات إلكترونية مسجلة حالياً.
-                    </div>
-                  ) : (
-                    metrics.filteredNonRejected
-                      .filter((s) =>
-                        ELECTRONIC_PAYMENT_METHODS.includes(s.paymentMethod)
-                      )
-                      .map((sub) => {
-                        const effectiveTransferAmt =
-                          typeof sub.declaredTransferAmount === "number" &&
-                          sub.declaredTransferAmount > 0
-                            ? sub.declaredTransferAmount
-                            : sub.totalAmount;
-                        const remAfter = Math.max(
-                          0,
-                          sub.totalAmount -
-                            (sub.paidAmount > 0
-                              ? sub.paidAmount
-                              : effectiveTransferAmt)
-                        );
-                        const isMarkedRejected = Boolean(
-                          rejectedReceiptIds[sub.id]
-                        );
-                        return (
-                          <div
-                            key={sub.id}
-                            className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-                          >
-                            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                              <div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-xs font-bold text-slate-500 tabular-nums">
-                                    {sub.referenceCode}
-                                  </span>
-                                  <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
-                                    {PAYMENT_METHOD_LABELS[sub.paymentMethod] ||
-                                      sub.paymentMethod}
-                                  </span>
-                                  <span
-                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                      sub.receiptVerified
-                                        ? "bg-emerald-50 text-emerald-700"
-                                        : isMarkedRejected
-                                        ? "bg-red-50 text-red-700"
-                                        : "bg-[#FFF3EE] text-[#E85D2A]"
-                                    }`}
-                                  >
-                                    {sub.receiptVerified
-                                      ? "عملية مؤكدة"
-                                      : isMarkedRejected
-                                      ? "مرفوض — بانتظار إعادة الرفع"
-                                      : "بانتظار المطابقة البنكية"}
-                                  </span>
-                                </div>
-                                <h3 className="mt-1 text-base font-bold text-[#0A192F]">
-                                  {sub.parentName}
-                                </h3>
-                                <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                                  المحوّل:{" "}
-                                  {effectiveTransferAmt.toLocaleString("en-US")}{" "}
-                                  ر.س • الإجمالي:{" "}
-                                  {sub.totalAmount.toLocaleString("en-US")} ر.س •
-                                  المتبقي: {remAfter.toLocaleString("en-US")} ر.س
-                                </p>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-2">
-                                {sub.receiptImageUrl && (
                                   <button
                                     type="button"
                                     onClick={() =>
                                       setPreviewImage({
-                                        title: `إيصال ${sub.parentName}`,
-                                        url: sub.receiptImageUrl!,
+                                        title: `إيصال قسط ${inst.parentName}`,
+                                        url: inst.receiptImageUrl,
                                       })
                                     }
                                     className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
@@ -2460,950 +2596,1144 @@ function AdminDashboardInner() {
                                     <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
                                     <span>مشاهدة الإيصال</span>
                                   </button>
-                                )}
 
-                                <a
-                                  href={buildTransferReviewWhatsAppUrl({
-                                    phone: sub.primaryPhone,
-                                    parentName: sub.parentName,
-                                    referenceCode: sub.referenceCode,
-                                    amount: effectiveTransferAmt,
-                                    approved: Boolean(sub.receiptVerified),
-                                    rejectionReason:
-                                      transferRejectionReasons[sub.id],
-                                  })}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
-                                >
-                                  <MessageCircle className="h-3.5 w-3.5" />
-                                  <span>
-                                    {sub.receiptVerified
-                                      ? "واتساب (قبول)"
-                                      : "واتساب (رفض / تنبيه)"}
-                                  </span>
-                                </a>
+                                  <a
+                                    href={buildTransferReviewWhatsAppUrl({
+                                      phone: inst.primaryPhone,
+                                      parentName: inst.parentName,
+                                      referenceCode: inst.referenceCode,
+                                      amount: inst.amount,
+                                      approved: inst.status === "approved",
+                                      rejectionReason:
+                                        transferRejectionReasons[inst.id],
+                                    })}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                    <span>
+                                      {inst.status === "approved"
+                                        ? "واتساب (قبول)"
+                                        : "واتساب (رفض / تنبيه)"}
+                                    </span>
+                                  </a>
+                                </div>
                               </div>
+
+                              {inst.status === "pending" && (
+                                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                                  <input
+                                    type="text"
+                                    value={
+                                      transferRejectionReasons[inst.id] ?? ""
+                                    }
+                                    onChange={(e) =>
+                                      setTransferRejectionReasons((prev) => ({
+                                        ...prev,
+                                        [inst.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="سبب الرفض (مثال: لم يصل إشعار الحوالة)"
+                                    className="min-w-[230px] flex-1 sm:flex-initial rounded-full border border-slate-300 px-3.5 py-2 text-xs focus:border-red-400 focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      resolveInstallmentRequest(
+                                        inst.id,
+                                        false,
+                                        transferRejectionReasons[inst.id]
+                                      )
+                                    }
+                                    className="rounded-full border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                  >
+                                    رفض وإشعار ولي الأمر
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      resolveInstallmentRequest(inst.id, true)
+                                    }
+                                    className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                                  >
+                                    قبول واعتماد القسط
+                                  </button>
+                                </div>
+                              )}
                             </div>
+                          ))}
+                      </div>
+                    )}
 
-                            {!sub.receiptVerified && (
-                              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
-                                <input
-                                  type="text"
-                                  value={transferRejectionReasons[sub.id] ?? ""}
-                                  onChange={(e) =>
-                                    setTransferRejectionReasons((prev) => ({
-                                      ...prev,
-                                      [sub.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="سبب الرفض (مثال: الإيصال غير مرفق أو غير واضح)"
-                                  className="min-w-[230px] flex-1 sm:flex-initial rounded-full border border-slate-300 px-3.5 py-2 text-xs focus:border-red-400 focus:outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    verifyReceiptOnly(
-                                      sub.id,
-                                      false,
-                                      transferRejectionReasons[sub.id]
-                                    );
-                                    setRejectedReceiptIds((prev) => ({
-                                      ...prev,
-                                      [sub.id]: true,
-                                    }));
-                                  }}
-                                  className="rounded-full border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-                                >
-                                  رفض وإشعار ولي الأمر
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    verifyReceiptOnly(sub.id, true);
-                                    setRejectedReceiptIds((prev) => ({
-                                      ...prev,
-                                      [sub.id]: false,
-                                    }));
-                                  }}
-                                  className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
-                                >
-                                  قبول واعتماد ({effectiveTransferAmt} ر.س)
-                                </button>
+                    <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
+                      <h2 className="text-base font-bold text-[#0A192F]">
+                        مراجعة الحوالات والإيصالات الإلكترونية (البنوك، Apple Pay، مدى، STC Pay)
+                      </h2>
+                    </div>
+
+                    {metrics.filteredNonRejected.filter((s) =>
+                      ELECTRONIC_PAYMENT_METHODS.includes(s.paymentMethod)
+                    ).length === 0 ? (
+                      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                        لا توجد حوالات أو إيصالات إلكترونية مسجلة حالياً.
+                      </div>
+                    ) : (
+                      metrics.filteredNonRejected
+                        .filter((s) =>
+                          ELECTRONIC_PAYMENT_METHODS.includes(s.paymentMethod)
+                        )
+                        .map((sub) => {
+                          const effectiveTransferAmt =
+                            typeof sub.declaredTransferAmount === "number" &&
+                            sub.declaredTransferAmount > 0
+                              ? sub.declaredTransferAmount
+                              : sub.totalAmount;
+                          const remAfter = Math.max(
+                            0,
+                            sub.totalAmount -
+                              (sub.paidAmount > 0
+                                ? sub.paidAmount
+                                : effectiveTransferAmt)
+                          );
+                          const isMarkedRejected = Boolean(
+                            rejectedReceiptIds[sub.id]
+                          );
+                          return (
+                            <div
+                              key={sub.id}
+                              className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+                            >
+                              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                      {sub.referenceCode}
+                                    </span>
+                                    <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                                      {PAYMENT_METHOD_LABELS[
+                                        sub.paymentMethod
+                                      ] || sub.paymentMethod}
+                                    </span>
+                                    <span
+                                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                        sub.receiptVerified
+                                          ? "bg-emerald-50 text-emerald-700"
+                                          : isMarkedRejected
+                                          ? "bg-red-50 text-red-700"
+                                          : "bg-[#FFF3EE] text-[#E85D2A]"
+                                      }`}
+                                    >
+                                      {sub.receiptVerified
+                                        ? "عملية مؤكدة"
+                                        : isMarkedRejected
+                                        ? "مرفوض — بانتظار إعادة الرفع"
+                                        : "بانتظار المطابقة البنكية"}
+                                    </span>
+                                  </div>
+                                  <h3 className="mt-1 text-base font-bold text-[#0A192F]">
+                                    {sub.parentName}
+                                  </h3>
+                                  <p className="mt-1 text-xs text-slate-600 tabular-nums">
+                                    المحوّل:{" "}
+                                    {effectiveTransferAmt.toLocaleString(
+                                      "en-US"
+                                    )}{" "}
+                                    ر.س • الإجمالي:{" "}
+                                    {sub.totalAmount.toLocaleString("en-US")}{" "}
+                                    ر.س • المتبقي:{" "}
+                                    {remAfter.toLocaleString("en-US")} ر.س
+                                  </p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {sub.receiptImageUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewImage({
+                                          title: `إيصال ${sub.parentName}`,
+                                          url: sub.receiptImageUrl!,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
+                                    >
+                                      <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                                      <span>مشاهدة الإيصال</span>
+                                    </button>
+                                  )}
+
+                                  <a
+                                    href={buildTransferReviewWhatsAppUrl({
+                                      phone: sub.primaryPhone,
+                                      parentName: sub.parentName,
+                                      referenceCode: sub.referenceCode,
+                                      amount: effectiveTransferAmt,
+                                      approved: Boolean(sub.receiptVerified),
+                                      rejectionReason:
+                                        transferRejectionReasons[sub.id],
+                                    })}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                    <span>
+                                      {sub.receiptVerified
+                                        ? "واتساب (قبول)"
+                                        : "واتساب (رفض / تنبيه)"}
+                                    </span>
+                                  </a>
+                                </div>
                               </div>
-                            )}
+
+                              {!sub.receiptVerified && (
+                                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                                  <input
+                                    type="text"
+                                    value={
+                                      transferRejectionReasons[sub.id] ?? ""
+                                    }
+                                    onChange={(e) =>
+                                      setTransferRejectionReasons((prev) => ({
+                                        ...prev,
+                                        [sub.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="سبب الرفض (مثال: الإيصال غير مرفق أو غير واضح)"
+                                    className="min-w-[230px] flex-1 sm:flex-initial rounded-full border border-slate-300 px-3.5 py-2 text-xs focus:border-red-400 focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      verifyReceiptOnly(
+                                        sub.id,
+                                        false,
+                                        transferRejectionReasons[sub.id]
+                                      );
+                                      setRejectedReceiptIds((prev) => ({
+                                        ...prev,
+                                        [sub.id]: true,
+                                      }));
+                                    }}
+                                    className="rounded-full border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                  >
+                                    رفض وإشعار ولي الأمر
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      verifyReceiptOnly(sub.id, true);
+                                      setRejectedReceiptIds((prev) => ({
+                                        ...prev,
+                                        [sub.id]: false,
+                                      }));
+                                    }}
+                                    className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                                  >
+                                    قبول واعتماد ({effectiveTransferAmt} ر.س)
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                    )}
+                  </div>
+                )}
+
+                {financeSubTab === "cash_payments" && (
+                  <div className="space-y-4">
+                    <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
+                      <h2 className="text-base font-bold text-[#0A192F]">
+                        تسجيل دفعات الكاش والسداد الجزئي (بتاريخ السداد الفعلي)
+                      </h2>
+                    </div>
+
+                    {(() => {
+                      const cashSubs = metrics.filteredNonRejected.filter(
+                        (s) => s.remainingAmount > 0
+                      );
+                      if (cashSubs.length === 0) {
+                        return (
+                          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                            لا توجد اشتراكات متبقية السداد حالياً.
                           </div>
                         );
-                      })
-                  )}
-                </div>
-              )}
-
-              {financeSubTab === "cash_payments" && (
-                <div className="space-y-4">
-                  <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
-                    <h2 className="text-base font-bold text-[#0A192F]">
-                      تسجيل دفعات الكاش والسداد الجزئي (بتاريخ السداد الفعلي)
-                    </h2>
-                  </div>
-
-                  {(() => {
-                    const cashSubs = metrics.filteredNonRejected.filter(
-                      (s) => s.remainingAmount > 0
-                    );
-                    if (cashSubs.length === 0) {
-                      return (
-                        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                          لا توجد اشتراكات متبقية السداد حالياً.
-                        </div>
-                      );
-                    }
-                    return cashSubs.map((sub) => (
-                      <div
-                        key={sub.id}
-                        className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                          <div>
-                            <h3 className="text-sm font-bold text-[#0A192F]">
-                              {sub.parentName} ({sub.referenceCode})
-                            </h3>
-                            <p className="text-xs text-slate-500 tabular-nums">
-                              الجوال: {sub.primaryPhone}
-                            </p>
-                          </div>
-                          <span className="rounded-full bg-[#FFF3EE] px-3 py-1 text-xs font-bold text-[#E85D2A] tabular-nums">
-                            المتبقي:{" "}
-                            {sub.remainingAmount.toLocaleString("en-US")} ر.س
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                          <div className="sm:col-span-3">
-                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                              المبلغ المسدد (ر.س)
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              max={sub.remainingAmount}
-                              value={
-                                cashAmounts[sub.id] ??
-                                String(sub.remainingAmount)
-                              }
-                              onChange={(e) =>
-                                setCashAmounts((prev) => ({
-                                  ...prev,
-                                  [sub.id]: e.target.value,
-                                }))
-                              }
-                              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                            />
-                          </div>
-
-                          <div className="sm:col-span-3">
-                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                              تاريخ السداد الفعلي
-                            </label>
-                            <input
-                              type="date"
-                              value={cashDates[sub.id] ?? todayISO}
-                              onChange={(e) =>
-                                setCashDates((prev) => ({
-                                  ...prev,
-                                  [sub.id]: e.target.value,
-                                }))
-                              }
-                              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                            />
-                          </div>
-
-                          <div className="sm:col-span-4">
-                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                              ملاحظة السند
-                            </label>
-                            <input
-                              type="text"
-                              value={cashNotes[sub.id] ?? ""}
-                              onChange={(e) =>
-                                setCashNotes((prev) => ({
-                                  ...prev,
-                                  [sub.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="استلام نقدي بمقر المدرسة"
-                              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
-                            />
-                          </div>
-
-                          <div className="flex items-end sm:col-span-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const amt = Number(
-                                  cashAmounts[sub.id] ?? sub.remainingAmount
-                                );
-                                const chosenDate = cashDates[sub.id] ?? todayISO;
-                                const note =
-                                  cashNotes[sub.id]?.trim() ||
-                                  "دفعة نقدية مسجلة من المحاسبة";
-                                recordPayment(
-                                  sub.id,
-                                  amt,
-                                  "cash_48h" as PaymentMethod,
-                                  note,
-                                  false,
-                                  chosenDate
-                                );
-                              }}
-                              className="w-full rounded-full bg-[#1B5DA6] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0A192F]"
-                            >
-                              توثيق
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ));
-                  })()}
-                </div>
-              )}
-
-              {financeSubTab === "overdue_ledger" && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
-                    <div>
-                      <h2 className="text-base font-bold text-[#0A192F]">
-                        كشف المتأخرين والمؤجل وتذكير يوم 27 الشهري
-                      </h2>
-                      <p className="text-xs text-slate-500 tabular-nums">
-                        موعد الاستحقاق الشهري المعتمد: يوم 27 (القادم:{" "}
-                        {next27thISO}) — يُفعّل التذكير لمن لم يسدد فقط
-                      </p>
-                    </div>
-                  </div>
-
-                  {metrics.filteredOverdue.length === 0 ? (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                      لا توجد اشتراكات متأخرة أو مؤجلة السداد حالياً.
-                    </div>
-                  ) : (
-                    metrics.filteredOverdue.map((sub) => {
-                      const remaining = Math.max(
-                        0,
-                        sub.totalAmount - sub.paidAmount
-                      );
-                      const hasUnpaidBalance = remaining > 0;
-                      return (
+                      }
+                      return cashSubs.map((sub) => (
                         <div
                           key={sub.id}
-                          className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                          className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs"
                         >
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                            <div>
                               <h3 className="text-sm font-bold text-[#0A192F]">
-                                {sub.parentName}
+                                {sub.parentName} ({sub.referenceCode})
                               </h3>
-                              <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#E85D2A]">
-                                {sub.paymentMethod === "deferred_end_month"
-                                  ? "سداد مؤجل"
-                                  : sub.paymentMethod === "cash_48h"
-                                  ? "كاش خلال 48 ساعة"
-                                  : hasUnpaidBalance
-                                  ? "متبقي قسط / متأخر"
-                                  : "مجدول / مؤجل"}
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-600 tabular-nums">
-                              موعد الاستحقاق: {sub.deferredDate || sub.nextInstallmentDate} • جوال:{" "}
-                              {sub.primaryPhone}
-                            </p>
-                            {sub.deferredReason && (
-                              <p className="text-xs text-slate-500">
-                                السبب المسجل: {sub.deferredReason}
+                              <p className="text-xs text-slate-500 tabular-nums">
+                                الجوال: {sub.primaryPhone}
                               </p>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-3">
-                            <span className="text-base font-bold text-[#E85D2A] tabular-nums">
-                              {remaining.toLocaleString("en-US")} ر.س
+                            </div>
+                            <span className="rounded-full bg-[#FFF3EE] px-3 py-1 text-xs font-bold text-[#E85D2A] tabular-nums">
+                              المتبقي:{" "}
+                              {sub.remainingAmount.toLocaleString("en-US")} ر.س
                             </span>
-                            {hasUnpaidBalance && (
-                              <a
-                                href={buildDay27ReminderWhatsAppUrl(sub)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-full border border-[#1B5DA6] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
-                              >
-                                <MessageCircle className="h-3.5 w-3.5" />
-                                <span>تذكير واتساب (يوم 27)</span>
-                              </a>
-                            )}
                           </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
 
-              {financeSubTab === "payment_settings" && (
-                <AdminPaymentSettingsPanel />
-              )}
-            </div>
-          )}
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                            <div className="sm:col-span-3">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                                المبلغ المسدد (ر.س)
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={sub.remainingAmount}
+                                value={
+                                  cashAmounts[sub.id] ??
+                                  String(sub.remainingAmount)
+                                }
+                                onChange={(e) =>
+                                  setCashAmounts((prev) => ({
+                                    ...prev,
+                                    [sub.id]: e.target.value,
+                                  }))
+                                }
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                              />
+                            </div>
 
-          {/* 5. LOCATION CHANGE REQUESTS */}
-          {activeSection === "location_changes" &&
-            effectiveRole === "general_manager" && (
-              <div className="space-y-4">
-                <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
-                  <h2 className="text-base font-bold text-[#0A192F]">
-                    طلبات تعديل الحي وموقع المنزل وصورة الباب
-                  </h2>
-                </div>
+                            <div className="sm:col-span-3">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                                تاريخ السداد الفعلي
+                              </label>
+                              <input
+                                type="date"
+                                value={cashDates[sub.id] ?? todayISO}
+                                onChange={(e) =>
+                                  setCashDates((prev) => ({
+                                    ...prev,
+                                    [sub.id]: e.target.value,
+                                  }))
+                                }
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                              />
+                            </div>
 
-                {locationRequests.length === 0 ? (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                    لا توجد طلبات تغيير موقع مسجلة.
-                  </div>
-                ) : (
-                  locationRequests
-                    .filter((req) =>
-                      matchesSearchTokens(q, [
-                        req.parentName,
-                        req.primaryPhone,
-                        req.oldNeighborhood,
-                        req.newNeighborhood,
-                        req.reason,
-                      ])
-                    )
-                    .map((req) => (
-                      <div
-                        key={req.id}
-                        className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                          <div>
-                            <h3 className="text-base font-bold text-[#0A192F]">
-                              {req.parentName}
-                            </h3>
-                            <p className="text-xs text-slate-500 tabular-nums">
-                              جوال: {req.primaryPhone}
-                            </p>
-                          </div>
-                          <span
-                            className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                              req.status === "pending"
-                                ? "bg-[#FFF3EE] text-[#E85D2A]"
-                                : req.status === "approved"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-red-50 text-red-700"
-                            }`}
-                          >
-                            {req.status === "pending"
-                              ? "قيد المراجعة"
-                              : req.status === "approved"
-                              ? "تم الاعتماد والتحديث"
-                              : "مرفوض"}
-                          </span>
-                        </div>
+                            <div className="sm:col-span-4">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                                ملاحظة السند
+                              </label>
+                              <input
+                                type="text"
+                                value={cashNotes[sub.id] ?? ""}
+                                onChange={(e) =>
+                                  setCashNotes((prev) => ({
+                                    ...prev,
+                                    [sub.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="استلام نقدي بمقر المدرسة"
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1B5DA6] focus:outline-none"
+                              />
+                            </div>
 
-                        <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
-                          <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
-                            <p className="text-slate-500">الحي والموقع السابق</p>
-                            <p className="mt-1 font-bold text-[#0A192F]">
-                              {req.oldNeighborhood}
-                            </p>
-                            <p
-                              className="mt-1 text-slate-500 tabular-nums"
-                              dir="ltr"
-                            >
-                              {req.oldLat.toFixed(5)}, {req.oldLng.toFixed(5)}
-                            </p>
-                          </div>
-                          <div className="rounded-xl border border-[#1B5DA6]/40 bg-[#EFF6FF]/40 p-3.5">
-                            <p className="text-[#1B5DA6] font-semibold">
-                              الحي والموقع الجديد المطلوب
-                            </p>
-                            <p className="mt-1 font-bold text-[#0A192F]">
-                              {req.newNeighborhood}
-                            </p>
-                            <p
-                              className="mt-1 text-slate-500 tabular-nums"
-                              dir="ltr"
-                            >
-                              {req.newLat.toFixed(5)}, {req.newLng.toFixed(5)}
-                            </p>
-                          </div>
-                        </div>
-
-                        <p className="text-xs text-slate-700">
-                          <strong>سبب التعديل:</strong> {req.reason}
-                        </p>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewImage({
-                                title: `صورة الباب الجديدة — ${req.parentName}`,
-                                url: req.newDoorImageUrl,
-                              })
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-medium text-[#0A192F] hover:border-[#1B5DA6]"
-                          >
-                            <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
-                            <span>معاينة صورة الباب الجديدة</span>
-                          </button>
-
-                          {req.status === "pending" && (
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-end sm:col-span-2">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  resolveLocationChangeRequest(req.id, false)
-                                }
-                                className="rounded-full border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                onClick={() => {
+                                  const amt = Number(
+                                    cashAmounts[sub.id] ?? sub.remainingAmount
+                                  );
+                                  const chosenDate =
+                                    cashDates[sub.id] ?? todayISO;
+                                  const note =
+                                    cashNotes[sub.id]?.trim() ||
+                                    "دفعة نقدية مسجلة من المحاسبة";
+                                  recordPayment(
+                                    sub.id,
+                                    amt,
+                                    "cash_48h" as PaymentMethod,
+                                    note,
+                                    false,
+                                    chosenDate
+                                  );
+                                }}
+                                className="w-full rounded-full bg-[#1B5DA6] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0A192F]"
                               >
-                                رفض
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  resolveLocationChangeRequest(req.id, true)
-                                }
-                                className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
-                              >
-                                اعتماد وتحديث المسار
+                                توثيق
                               </button>
                             </div>
-                          )}
+                          </div>
                         </div>
-                      </div>
-                    ))
+                      ));
+                    })()}
+                  </div>
                 )}
-              </div>
-            )}
 
-          {/* 6. PACKAGES, NEIGHBORHOODS & SITE CMS */}
-          {activeSection === "packages" &&
-            effectiveRole === "general_manager" && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
-                  <button
-                    type="button"
-                    onClick={() => setPackagesSubTab("packages_list")}
-                    className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
-                      packagesSubTab === "packages_list"
-                        ? "bg-[#1B5DA6] text-white"
-                        : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
-                    }`}
-                  >
-                    إدارة الباقات والأحياء
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPackagesSubTab("site_cms")}
-                    className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
-                      packagesSubTab === "site_cms"
-                        ? "bg-[#1B5DA6] text-white"
-                        : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
-                    }`}
-                  >
-                    إدارة محتوى الموقع والصور (CMS)
-                  </button>
-                </div>
-
-                {packagesSubTab === "site_cms" ? (
-                  <AdminSiteCmsPanel />
-                ) : (
-                  <>
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
+                {financeSubTab === "overdue_ledger" && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
                       <div>
                         <h2 className="text-base font-bold text-[#0A192F]">
-                          إدارة باقات النقل والأحياء
+                          كشف المتأخرين والمؤجل وتذكير يوم 27 الشهري
                         </h2>
-                        <p className="text-xs text-slate-500">
-                          أي تعديل هنا ينعكس فوراً في صفحة الباقات ونموذج الاشتراك
+                        <p className="text-xs text-slate-500 tabular-nums">
+                          موعد الاستحقاق الشهري المعتمد: يوم 27 (القادم:{" "}
+                          {next27thISO}) — يُفعّل التذكير لمن لم يسدد فقط
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={openCreatePackage}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D14B1A]"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>إضافة باقة جديدة</span>
-                      </button>
                     </div>
 
-                    {pkgFormOpen && (
-                      <form
-                        onSubmit={handleSavePackage}
-                        className="rounded-2xl border border-[#1B5DA6] bg-white p-6 space-y-4 shadow-xs"
-                      >
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                          <h3 className="text-sm font-bold text-[#0A192F]">
-                            {editingPkg ? "تعديل الباقة" : "إضافة باقة جديدة"}
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() => setPkgFormOpen(false)}
-                            className="text-slate-500 hover:text-slate-800"
+                    {metrics.filteredOverdue.length === 0 ? (
+                      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                        لا توجد اشتراكات متأخرة أو مؤجلة السداد حالياً.
+                      </div>
+                    ) : (
+                      metrics.filteredOverdue.map((sub) => {
+                        const remaining = Math.max(
+                          0,
+                          sub.totalAmount - sub.paidAmount
+                        );
+                        const hasUnpaidBalance = remaining > 0;
+                        return (
+                          <div
+                            key={sub.id}
+                            className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
                           >
-                            <X className="h-4 w-4" />
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              اسم الباقة
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              value={pkgName}
-                              onChange={(e) => setPkgName(e.target.value)}
-                              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              نوع المسار
-                            </label>
-                            <select
-                              value={pkgDirection}
-                              onChange={(e) =>
-                                setPkgDirection(e.target.value as TripDirection)
-                              }
-                              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
-                            >
-                              <option value="round_trip">ذهاب وعودة</option>
-                              <option value="morning_only">ذهاب صباحي فقط</option>
-                              <option value="return_only">عودة مسائية فقط</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700">
-                            الوصف المختصر
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={pkgTagline}
-                            onChange={(e) => setPkgTagline(e.target.value)}
-                            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              الشهري (ر.س)
-                            </label>
-                            <input
-                              type="number"
-                              required
-                              value={pkgMonthly}
-                              onChange={(e) => setPkgMonthly(e.target.value)}
-                              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              الفصلي (ر.س)
-                            </label>
-                            <input
-                              type="number"
-                              required
-                              value={pkgTerm}
-                              onChange={(e) => setPkgTerm(e.target.value)}
-                              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              السنوي (ر.س)
-                            </label>
-                            <input
-                              type="number"
-                              required
-                              value={pkgAnnual}
-                              onChange={(e) => setPkgAnnual(e.target.value)}
-                              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              خصم الأشقاء %
-                            </label>
-                            <input
-                              type="number"
-                              required
-                              value={pkgDiscount}
-                              onChange={(e) => setPkgDiscount(e.target.value)}
-                              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700">
-                            الأحياء (مفصولة بفاصلة)
-                          </label>
-                          <input
-                            type="text"
-                            value={pkgNeighborhoods}
-                            onChange={(e) => setPkgNeighborhoods(e.target.value)}
-                            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700">
-                            المميزات (ميزة في كل سطر)
-                          </label>
-                          <textarea
-                            rows={3}
-                            value={pkgFeatures}
-                            onChange={(e) => setPkgFeatures(e.target.value)}
-                            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
-                          />
-                        </div>
-
-                        <div className="flex justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setPkgFormOpen(false)}
-                            className="rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-600"
-                          >
-                            إلغاء
-                          </button>
-                          <button
-                            type="submit"
-                            className="rounded-full bg-[#1B5DA6] px-5 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
-                          >
-                            حفظ الباقة
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                      {packages.map((pkg) => (
-                        <div
-                          key={pkg.id}
-                          className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
-                        >
-                          <div>
-                            <h3 className="text-base font-bold text-[#0A192F]">
-                              {pkg.name}
-                            </h3>
-                            <p className="mt-1 text-xs text-slate-500">
-                              {pkg.neighborhoods.join(" • ")}
-                            </p>
-                            <p className="mt-1.5 text-xs font-semibold text-[#E85D2A] tabular-nums">
-                              شهري: {pkg.monthlyPrice} ر.س | فصلي:{" "}
-                              {pkg.termPrice} ر.س | سنوي: {pkg.annualPrice}{" "}
-                              ر.س | خصم الأشقاء: {pkg.siblingDiscountPercent}%
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openEditPackage(pkg)}
-                              className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                              <span>تعديل</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => deletePackage(pkg.id)}
-                              className="inline-flex items-center gap-1 rounded-full border border-red-200 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>حذف</span>
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-
-          {/* 7. PROMO CODES MANAGEMENT */}
-          {activeSection === "promos" && effectiveRole === "general_manager" && (
-            <div className="space-y-6">
-              <form
-                onSubmit={handleCreatePromoCode}
-                className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 shadow-xs"
-              >
-                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                  <div className="flex items-center gap-2">
-                    <Tag className="h-4 w-4 text-[#E85D2A]" />
-                    <h2 className="text-base font-bold text-[#0A192F]">
-                      إنشاء كوبون خصم جديد
-                    </h2>
-                  </div>
-                  <span className="rounded-full bg-[#EFF6FF] px-3 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
-                    يُفعّل فوراً في نموذج الاشتراك
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700">
-                      رمز الكوبون
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      required
-                      value={promoCodeInput}
-                      onChange={(e) =>
-                        setPromoCodeInput(e.target.value.toUpperCase())
-                      }
-                      placeholder="مثال: CDS10"
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-right text-sm font-bold uppercase text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700">
-                      نسبة الخصم (%)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      required
-                      value={promoDiscountInput}
-                      onChange={(e) => setPromoDiscountInput(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-bold tabular-nums text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700">
-                      مدة الصلاحية
-                    </label>
-                    <select
-                      value={promoDurationType}
-                      onChange={(e) =>
-                        setPromoDurationType(
-                          e.target.value as "permanent" | "limited"
-                        )
-                      }
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
-                    >
-                      <option value="permanent">دائم (بدون تاريخ انتهاء)</option>
-                      <option value="limited">محدد بتاريخ انتهاء</option>
-                    </select>
-                    {promoDurationType === "limited" && (
-                      <input
-                        type="date"
-                        required
-                        value={promoExpiresInput}
-                        onChange={(e) => setPromoExpiresInput(e.target.value)}
-                        className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                      />
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700">
-                      عدد المستفيدين المسموح
-                    </label>
-                    <select
-                      value={promoLimitType}
-                      onChange={(e) =>
-                        setPromoLimitType(
-                          e.target.value as "unlimited" | "limited"
-                        )
-                      }
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
-                    >
-                      <option value="limited">محدد بعدد أشخاص</option>
-                      <option value="unlimited">غير محدود</option>
-                    </select>
-                    {promoLimitType === "limited" && (
-                      <input
-                        type="number"
-                        min={1}
-                        required
-                        value={promoMaxUsesInput}
-                        onChange={(e) => setPromoMaxUsesInput(e.target.value)}
-                        placeholder="مثال: 10 أشخاص"
-                        className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {promoFormFeedback && (
-                  <p
-                    className={`rounded-xl px-4 py-2.5 text-xs font-bold ${
-                      promoFormFeedback.type === "success"
-                        ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : "border border-red-200 bg-red-50 text-red-700"
-                    }`}
-                  >
-                    {promoFormFeedback.text}
-                  </p>
-                )}
-
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#D14B1A]"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>إنشاء وتفعيل الكوبون</span>
-                  </button>
-                </div>
-              </form>
-
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                  <h3 className="text-base font-bold text-[#0A192F]">
-                    سجل كوبونات الخصم والمتابعة ({promoCodes.length})
-                  </h3>
-                </div>
-
-                {promoCodes.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-slate-500">
-                    لا توجد كوبونات خصم منشأة حالياً. أنشئ أول كوبون من النموذج أعلاه.
-                  </p>
-                ) : (
-                  <div className="space-y-4">
-                    {promoCodes.map((promo) => {
-                      const limitLabel = promo.maxUses
-                        ? `${promo.usedCount} / ${promo.maxUses} مستخدم`
-                        : `${promo.usedCount} مستخدم (غير محدود)`;
-                      const remainingUses = promo.maxUses
-                        ? Math.max(0, promo.maxUses - promo.usedCount)
-                        : null;
-                      const isExpanded = expandedPromoId === promo.id;
-
-                      return (
-                        <div
-                          key={promo.id}
-                          className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 sm:p-5 space-y-3"
-                        >
-                          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                             <div className="space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="rounded-lg bg-[#111827] px-3 py-1 text-xs font-extrabold tracking-wider text-white">
-                                  {promo.code}
-                                </span>
-                                <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-xs font-bold text-[#E85D2A]">
-                                  خصم {promo.discountPercent}%
-                                </span>
-                                <span
-                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                                    promo.active
-                                      ? "bg-emerald-50 text-emerald-700"
-                                      : "bg-slate-200 text-slate-600"
-                                  }`}
-                                >
-                                  {promo.active ? "نشط" : "متوقف / مكتمل"}
+                                <h3 className="text-sm font-bold text-[#0A192F]">
+                                  {sub.parentName}
+                                </h3>
+                                <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#E85D2A]">
+                                  {sub.paymentMethod === "deferred_end_month"
+                                    ? "سداد مؤجل"
+                                    : sub.paymentMethod === "cash_48h"
+                                    ? "كاش خلال 48 ساعة"
+                                    : hasUnpaidBalance
+                                    ? "متبقي قسط / متأخر"
+                                    : "مجدول / مؤجل"}
                                 </span>
                               </div>
                               <p className="text-xs text-slate-600 tabular-nums">
-                                الاستهلاك: <strong>{limitLabel}</strong>
-                                {remainingUses !== null
-                                  ? ` (المتبقي: ${remainingUses})`
-                                  : ""}
-                                {" • "}
-                                الصلاحية:{" "}
-                                {promo.expiresAt
-                                  ? `حتى ${promo.expiresAt}`
-                                  : "دائم"}
+                                موعد الاستحقاق:{" "}
+                                {sub.deferredDate || sub.nextInstallmentDate} •
+                                جوال: {sub.primaryPhone}
                               </p>
+                              {sub.deferredReason && (
+                                <p className="text-xs text-slate-500">
+                                  السبب المسجل: {sub.deferredReason}
+                                </p>
+                              )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
-                              {promo.usedBy && promo.usedBy.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-3">
+                              <span className="text-base font-bold text-[#E85D2A] tabular-nums">
+                                {remaining.toLocaleString("en-US")} ر.س
+                              </span>
+                              {hasUnpaidBalance && (
+                                <a
+                                  href={buildDay27ReminderWhatsAppUrl(sub)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-[#1B5DA6] px-4 py-2 text-xs font-semibold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  <span>تذكير واتساب (يوم 27)</span>
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 4.5 PAYMENT SETTINGS (GENERAL MANAGER ONLY) */}
+            {activeSection === "payment_settings" &&
+              effectiveRole === "general_manager" && (
+                <AdminPaymentSettingsPanel />
+              )}
+
+            {/* 5. LOCATION CHANGE REQUESTS */}
+            {activeSection === "location_changes" &&
+              effectiveRole === "general_manager" && (
+                <div className="space-y-4">
+                  <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
+                    <h2 className="text-base font-bold text-[#0A192F]">
+                      طلبات تعديل الحي وموقع المنزل وصورة الباب
+                    </h2>
+                  </div>
+
+                  {locationRequests.length === 0 ? (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                      لا توجد طلبات تغيير موقع مسجلة.
+                    </div>
+                  ) : (
+                    locationRequests
+                      .filter((req) =>
+                        matchesSearchTokens(q, [
+                          req.parentName,
+                          req.primaryPhone,
+                          req.oldNeighborhood,
+                          req.newNeighborhood,
+                          req.reason,
+                        ])
+                      )
+                      .map((req) => (
+                        <div
+                          key={req.id}
+                          className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                            <div>
+                              <h3 className="text-base font-bold text-[#0A192F]">
+                                {req.parentName}
+                              </h3>
+                              <p className="text-xs text-slate-500 tabular-nums">
+                                جوال: {req.primaryPhone}
+                              </p>
+                            </div>
+                            <span
+                              className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                                req.status === "pending"
+                                  ? "bg-[#FFF3EE] text-[#E85D2A]"
+                                  : req.status === "approved"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-red-50 text-red-700"
+                              }`}
+                            >
+                              {req.status === "pending"
+                                ? "قيد المراجعة"
+                                : req.status === "approved"
+                                ? "تم الاعتماد والتحديث"
+                                : "مرفوض"}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
+                            <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                              <p className="text-slate-500">
+                                الحي والموقع السابق
+                              </p>
+                              <p className="mt-1 font-bold text-[#0A192F]">
+                                {req.oldNeighborhood}
+                              </p>
+                              <p
+                                className="mt-1 text-slate-500 tabular-nums"
+                                dir="ltr"
+                              >
+                                {req.oldLat.toFixed(5)}, {req.oldLng.toFixed(5)}
+                              </p>
+                            </div>
+                            <div className="rounded-xl border border-[#1B5DA6]/40 bg-[#EFF6FF]/40 p-3.5">
+                              <p className="text-[#1B5DA6] font-semibold">
+                                الحي والموقع الجديد المطلوب
+                              </p>
+                              <p className="mt-1 font-bold text-[#0A192F]">
+                                {req.newNeighborhood}
+                              </p>
+                              <p
+                                className="mt-1 text-slate-500 tabular-nums"
+                                dir="ltr"
+                              >
+                                {req.newLat.toFixed(5)}, {req.newLng.toFixed(5)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <p className="text-xs text-slate-700">
+                            <strong>سبب التعديل:</strong> {req.reason}
+                          </p>
+
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewImage({
+                                  title: `صورة الباب الجديدة — ${req.parentName}`,
+                                  url: req.newDoorImageUrl,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-xs font-medium text-[#0A192F] hover:border-[#1B5DA6]"
+                            >
+                              <Eye className="h-3.5 w-3.5 text-[#1B5DA6]" />
+                              <span>معاينة صورة الباب الجديدة</span>
+                            </button>
+
+                            {req.status === "pending" && (
+                              <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setExpandedPromoId(
-                                      isExpanded ? null : promo.id
-                                    )
+                                    resolveLocationChangeRequest(req.id, false)
                                   }
-                                  className="rounded-full border border-[#1B5DA6] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
+                                  className="rounded-full border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
                                 >
-                                  {isExpanded
-                                    ? "إخفاء المستفيدين"
-                                    : `عرض المستفيدين (${promo.usedBy.length})`}
+                                  رفض
                                 </button>
-                              )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    resolveLocationChangeRequest(req.id, true)
+                                  }
+                                  className="rounded-full bg-[#1B5DA6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                                >
+                                  اعتماد وتحديث المسار
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                  )}
+                </div>
+              )}
 
-                              <button
-                                type="button"
-                                onClick={() => togglePromoCodeActive(promo.id)}
-                                className="rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#1B5DA6]"
+            {/* 6. PACKAGES, NEIGHBORHOODS & SITE CMS */}
+            {activeSection === "packages" &&
+              effectiveRole === "general_manager" && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+                    <button
+                      type="button"
+                      onClick={() => setPackagesSubTab("packages_list")}
+                      className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
+                        packagesSubTab === "packages_list"
+                          ? "bg-[#1B5DA6] text-white"
+                          : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
+                      }`}
+                    >
+                      إدارة الباقات والأحياء
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPackagesSubTab("site_cms")}
+                      className={`rounded-full px-4 py-2 text-xs font-bold transition-colors ${
+                        packagesSubTab === "site_cms"
+                          ? "bg-[#1B5DA6] text-white"
+                          : "bg-[#F4F5F7] text-slate-600 hover:text-[#111827]"
+                      }`}
+                    >
+                      إدارة محتوى الموقع والصور (CMS)
+                    </button>
+                  </div>
+
+                  {packagesSubTab === "site_cms" ? (
+                    <AdminSiteCmsPanel />
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
+                        <div>
+                          <h2 className="text-base font-bold text-[#0A192F]">
+                            إدارة باقات النقل والأحياء
+                          </h2>
+                          <p className="text-xs text-slate-500">
+                            أي تعديل هنا ينعكس فوراً في صفحة الباقات ونموذج الاشتراك
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={openCreatePackage}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D14B1A]"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>إضافة باقة جديدة</span>
+                        </button>
+                      </div>
+
+                      {pkgFormOpen && (
+                        <form
+                          onSubmit={handleSavePackage}
+                          className="rounded-2xl border border-[#1B5DA6] bg-white p-6 space-y-4 shadow-xs"
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                            <h3 className="text-sm font-bold text-[#0A192F]">
+                              {editingPkg ? "تعديل الباقة" : "إضافة باقة جديدة"}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => setPkgFormOpen(false)}
+                              className="text-slate-500 hover:text-slate-800"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700">
+                                اسم الباقة
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={pkgName}
+                                onChange={(e) => setPkgName(e.target.value)}
+                                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700">
+                                نوع المسار
+                              </label>
+                              <select
+                                value={pkgDirection}
+                                onChange={(e) =>
+                                  setPkgDirection(
+                                    e.target.value as TripDirection
+                                  )
+                                }
+                                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
                               >
-                                {promo.active ? "إيقاف" : "تفعيل"}
-                              </button>
+                                <option value="round_trip">ذهاب وعودة</option>
+                                <option value="morning_only">
+                                  ذهاب صباحي فقط
+                                </option>
+                                <option value="return_only">
+                                  عودة مسائية فقط
+                                </option>
+                              </select>
+                            </div>
+                          </div>
 
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              الوصف المختصر
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={pkgTagline}
+                              onChange={(e) => setPkgTagline(e.target.value)}
+                              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700">
+                                الشهري (ر.س)
+                              </label>
+                              <input
+                                type="number"
+                                required
+                                value={pkgMonthly}
+                                onChange={(e) => setPkgMonthly(e.target.value)}
+                                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700">
+                                الفصلي (ر.س)
+                              </label>
+                              <input
+                                type="number"
+                                required
+                                value={pkgTerm}
+                                onChange={(e) => setPkgTerm(e.target.value)}
+                                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700">
+                                السنوي (ر.س)
+                              </label>
+                              <input
+                                type="number"
+                                required
+                                value={pkgAnnual}
+                                onChange={(e) => setPkgAnnual(e.target.value)}
+                                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700">
+                                خصم الأشقاء %
+                              </label>
+                              <input
+                                type="number"
+                                required
+                                value={pkgDiscount}
+                                onChange={(e) => setPkgDiscount(e.target.value)}
+                                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              الأحياء (مفصولة بفاصلة)
+                            </label>
+                            <input
+                              type="text"
+                              value={pkgNeighborhoods}
+                              onChange={(e) =>
+                                setPkgNeighborhoods(e.target.value)
+                              }
+                              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              المميزات (ميزة في كل سطر)
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={pkgFeatures}
+                              onChange={(e) => setPkgFeatures(e.target.value)}
+                              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-[#1B5DA6] focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setPkgFormOpen(false)}
+                              className="rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-600"
+                            >
+                              إلغاء
+                            </button>
+                            <button
+                              type="submit"
+                              className="rounded-full bg-[#1B5DA6] px-5 py-2 text-xs font-semibold text-white hover:bg-[#0A192F]"
+                            >
+                              حفظ الباقة
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                        {packages.map((pkg) => (
+                          <div
+                            key={pkg.id}
+                            className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
+                          >
+                            <div>
+                              <h3 className="text-base font-bold text-[#0A192F]">
+                                {pkg.name}
+                              </h3>
+                              <p className="mt-1 text-xs text-slate-500">
+                                {pkg.neighborhoods.join(" • ")}
+                              </p>
+                              <p className="mt-1.5 text-xs font-semibold text-[#E85D2A] tabular-nums">
+                                شهري: {pkg.monthlyPrice} ر.س | فصلي:{" "}
+                                {pkg.termPrice} ر.س | سنوي: {pkg.annualPrice}{" "}
+                                ر.س | خصم الأشقاء: {pkg.siblingDiscountPercent}%
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => deletePromoCode(promo.id)}
-                                className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                onClick={() => openEditPackage(pkg)}
+                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-[#0A192F] hover:border-[#1B5DA6]"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                <span>تعديل</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deletePackage(pkg.id)}
+                                className="inline-flex items-center gap-1 rounded-full border border-red-200 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                                 <span>حذف</span>
                               </button>
                             </div>
                           </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
 
-                          {isExpanded &&
-                            promo.usedBy &&
-                            promo.usedBy.length > 0 && (
-                              <div className="mt-3 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white px-4">
-                                {promo.usedBy.map((u, idx) => (
-                                  <div
-                                    key={`${u.subscriptionId}-${idx}`}
-                                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                                  >
-                                    <div>
-                                      <span className="font-bold text-[#0A192F]">
-                                        {u.parentName}
-                                      </span>
-                                      <span className="mr-2 text-slate-500 tabular-nums">
-                                        ({u.primaryPhone} — {u.referenceCode})
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center gap-3 tabular-nums">
-                                      <span className="font-bold text-emerald-700">
-                                        خصم {u.discountAmount} ر.س
-                                      </span>
-                                      <span className="text-slate-400">
-                                        {u.usedAt}
-                                      </span>
-                                    </div>
+            {/* 7. PROMO CODES MANAGEMENT */}
+            {activeSection === "promos" &&
+              effectiveRole === "general_manager" && (
+                <div className="space-y-6">
+                  <form
+                    onSubmit={handleCreatePromoCode}
+                    className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 shadow-xs"
+                  >
+                    <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                      <div className="flex items-center gap-2">
+                        <Tag className="h-4 w-4 text-[#E85D2A]" />
+                        <h2 className="text-base font-bold text-[#0A192F]">
+                          إنشاء كوبون خصم جديد
+                        </h2>
+                      </div>
+                      <span className="rounded-full bg-[#EFF6FF] px-3 py-0.5 text-[11px] font-bold text-[#1B5DA6]">
+                        يُفعّل فوراً في نموذج الاشتراك
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700">
+                          رمز الكوبون
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          required
+                          value={promoCodeInput}
+                          onChange={(e) =>
+                            setPromoCodeInput(e.target.value.toUpperCase())
+                          }
+                          placeholder="مثال: CDS10"
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-right text-sm font-bold uppercase text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700">
+                          نسبة الخصم (%)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          required
+                          value={promoDiscountInput}
+                          onChange={(e) =>
+                            setPromoDiscountInput(e.target.value)
+                          }
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-bold tabular-nums text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700">
+                          مدة الصلاحية
+                        </label>
+                        <select
+                          value={promoDurationType}
+                          onChange={(e) =>
+                            setPromoDurationType(
+                              e.target.value as "permanent" | "limited"
+                            )
+                          }
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
+                        >
+                          <option value="permanent">
+                            دائم (بدون تاريخ انتهاء)
+                          </option>
+                          <option value="limited">محدد بتاريخ انتهاء</option>
+                        </select>
+                        {promoDurationType === "limited" && (
+                          <input
+                            type="date"
+                            required
+                            value={promoExpiresInput}
+                            onChange={(e) =>
+                              setPromoExpiresInput(e.target.value)
+                            }
+                            className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                          />
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700">
+                          عدد المستفيدين المسموح
+                        </label>
+                        <select
+                          value={promoLimitType}
+                          onChange={(e) =>
+                            setPromoLimitType(
+                              e.target.value as "unlimited" | "limited"
+                            )
+                          }
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#0A192F] focus:border-[#1B5DA6] focus:outline-none"
+                        >
+                          <option value="limited">محدد بعدد أشخاص</option>
+                          <option value="unlimited">غير محدود</option>
+                        </select>
+                        {promoLimitType === "limited" && (
+                          <input
+                            type="number"
+                            min={1}
+                            required
+                            value={promoMaxUsesInput}
+                            onChange={(e) =>
+                              setPromoMaxUsesInput(e.target.value)
+                            }
+                            placeholder="مثال: 10 أشخاص"
+                            className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs tabular-nums focus:border-[#1B5DA6] focus:outline-none"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {promoFormFeedback && (
+                      <p
+                        className={`rounded-xl px-4 py-2.5 text-xs font-bold ${
+                          promoFormFeedback.type === "success"
+                            ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : "border border-red-200 bg-red-50 text-red-700"
+                        }`}
+                      >
+                        {promoFormFeedback.text}
+                      </p>
+                    )}
+
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#E85D2A] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#D14B1A]"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>إنشاء وتفعيل الكوبون</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+                    <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                      <h3 className="text-base font-bold text-[#0A192F]">
+                        سجل كوبونات الخصم والمتابعة ({promoCodes.length})
+                      </h3>
+                    </div>
+
+                    {promoCodes.length === 0 ? (
+                      <p className="py-8 text-center text-sm text-slate-500">
+                        لا توجد كوبونات خصم منشأة حالياً. أنشئ أول كوبون من النموذج أعلاه.
+                      </p>
+                    ) : (
+                      <div className="space-y-4">
+                        {promoCodes.map((promo) => {
+                          const limitLabel = promo.maxUses
+                            ? `${promo.usedCount} / ${promo.maxUses} مستخدم`
+                            : `${promo.usedCount} مستخدم (غير محدود)`;
+                          const remainingUses = promo.maxUses
+                            ? Math.max(0, promo.maxUses - promo.usedCount)
+                            : null;
+                          const isExpanded = expandedPromoId === promo.id;
+
+                          return (
+                            <div
+                              key={promo.id}
+                              className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 sm:p-5 space-y-3"
+                            >
+                              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded-lg bg-[#111827] px-3 py-1 text-xs font-extrabold tracking-wider text-white">
+                                      {promo.code}
+                                    </span>
+                                    <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-xs font-bold text-[#E85D2A]">
+                                      خصم {promo.discountPercent}%
+                                    </span>
+                                    <span
+                                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                        promo.active
+                                          ? "bg-emerald-50 text-emerald-700"
+                                          : "bg-slate-200 text-slate-600"
+                                      }`}
+                                    >
+                                      {promo.active ? "نشط" : "متوقف / مكتمل"}
+                                    </span>
                                   </div>
-                                ))}
+                                  <p className="text-xs text-slate-600 tabular-nums">
+                                    الاستهلاك: <strong>{limitLabel}</strong>
+                                    {remainingUses !== null
+                                      ? ` (المتبقي: ${remainingUses})`
+                                      : ""}
+                                    {" • "}
+                                    الصلاحية:{" "}
+                                    {promo.expiresAt
+                                      ? `حتى ${promo.expiresAt}`
+                                      : "دائم"}
+                                  </p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {promo.usedBy && promo.usedBy.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedPromoId(
+                                          isExpanded ? null : promo.id
+                                        )
+                                      }
+                                      className="rounded-full border border-[#1B5DA6] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1B5DA6] hover:bg-[#1B5DA6] hover:text-white"
+                                    >
+                                      {isExpanded
+                                        ? "إخفاء المستفيدين"
+                                        : `عرض المستفيدين (${promo.usedBy.length})`}
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      togglePromoCodeActive(promo.id)
+                                    }
+                                    className="rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#1B5DA6]"
+                                  >
+                                    {promo.active ? "إيقاف" : "تفعيل"}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => deletePromoCode(promo.id)}
+                                    className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>حذف</span>
+                                  </button>
+                                </div>
                               </div>
-                            )}
-                        </div>
-                      );
-                    })}
+
+                              {isExpanded &&
+                                promo.usedBy &&
+                                promo.usedBy.length > 0 && (
+                                  <div className="mt-3 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white px-4">
+                                    {promo.usedBy.map((u, idx) => (
+                                      <div
+                                        key={`${u.subscriptionId}-${idx}`}
+                                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                                      >
+                                        <div>
+                                          <span className="font-bold text-[#0A192F]">
+                                            {u.parentName}
+                                          </span>
+                                          <span className="mr-2 text-slate-500 tabular-nums">
+                                            ({u.primaryPhone} —{" "}
+                                            {u.referenceCode})
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center gap-3 tabular-nums">
+                                          <span className="font-bold text-emerald-700">
+                                            خصم {u.discountAmount} ر.س
+                                          </span>
+                                          <span className="text-slate-400">
+                                            {u.usedAt}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            </div>
-          )}
-        </section>
-      </div>
+                </div>
+              )}
+          </section>
+        </div>
+      )}
 
       {/* Manual Subscription Registration Modal */}
       {manualModalOpen && (
@@ -3766,10 +4096,18 @@ function AdminDashboardInner() {
                     gmUserDraft,
                     gmPassDraft
                   );
-                  updateStaffCredentials("accountant", accUserDraft, accPassDraft);
+                  updateStaffCredentials(
+                    "accountant",
+                    accUserDraft,
+                    accPassDraft
+                  );
                   updateStaffCredentials("driver", drvUserDraft, drvPassDraft);
                 } else if (adminAuth?.role === "accountant") {
-                  updateStaffCredentials("accountant", accUserDraft, accPassDraft);
+                  updateStaffCredentials(
+                    "accountant",
+                    accUserDraft,
+                    accPassDraft
+                  );
                 }
                 setCredSavedNote("تم تحديث بيانات الدخول وحفظها بنجاح.");
                 setTimeout(() => setCredSavedNote(""), 3000);
@@ -3911,8 +4249,12 @@ function AdminDashboardInner() {
                         {m.parentName} ({m.referenceCode})
                       </p>
                       <p className="text-slate-600 tabular-nums">
-                        جوال/مستخدم: <strong>{m.username || m.primaryPhone}</strong> • كلمة السر الحالية:{" "}
-                        <strong className="text-[#1B5DA6]">{m.password || "1234"}</strong>
+                        جوال/مستخدم:{" "}
+                        <strong>{m.username || m.primaryPhone}</strong> • كلمة
+                        السر الحالية:{" "}
+                        <strong className="text-[#1B5DA6]">
+                          {m.password || "1234"}
+                        </strong>
                       </p>
                     </div>
                   ))}
